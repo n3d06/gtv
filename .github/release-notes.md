@@ -1,9 +1,18 @@
-Bộ gõ thuần Telex cho Windows 10/11.
+Bộ gõ tiếng Việt cho Windows 10/11.
+
+**Mới**
+- **Kiểu gõ VNI**: chọn Telex hoặc VNI trong Bảng điều khiển. VNI gõ dấu bằng phím số: `1`–`5` sắc, huyền, hỏi, ngã, nặng; `0` xóa dấu; `6` mũ (â ê ô); `7` móc (ơ ư, `uo7` → ươ); `8` trăng (ă); `9` đ. Gõ dấu ở đâu trong từ cũng được (`viet65` → việt). Shift+số vẫn ra ký hiệu.
+- **Gõ d ở đâu trong từ cũng ra đ**, như Unikey: `did` → đi, `dongd` → đong.
+- **Âm báo bật/tắt** dùng âm Speech On/Off của Windows thay cho tiếng bíp, chỉnh được trong Volume mixer.
 
 **Sửa lỗi**
-- **Thiếu icon khay khi khởi động cùng Windows** (chạy quyền thường): bộ gõ vẫn chạy nhưng không thấy icon. Giờ nếu taskbar chưa sẵn sàng, bộ gõ tự thử lại cho tới khi icon hiện.
-- **App loại trừ giờ dừng hẳn bộ gõ**: khi đang ở app trong danh sách loại trừ (thường là game), bộ gõ gỡ hẳn phần theo dõi bàn phím và chuột, Ctrl+Shift không bật/tắt được nữa. Ra khỏi app thì bộ gõ hoạt động lại bình thường. Giúp tránh lỗi game crash khi giữ Ctrl+Shift.
-- Bản chạy quyền admin tự hiện lại icon khay khi Explorer khởi động lại.
+- Caps Lock bị đảo hoa/thường sau khi rời app loại trừ nếu đã bấm Caps trong app đó.
+- App Microsoft Store (UWP) giờ loại trừ được bằng tên exe thật của app.
+- Danh sách app loại trừ: dán cả đường dẫn thì tự lấy tên file.
+- Danh sách gõ tắt: chữ tắt chỉ nhận chữ cái (chữ tắt có chữ số như `k2` trước giờ không bao giờ chạy).
+- Lưu danh sách an toàn hơn: mất điện giữa chừng không làm mất file; lưu lỗi thì báo thay vì im lặng.
+- Bản cài không còn làm chạy thêm bản quyền thường khi đang tự khởi động ở chế độ admin.
+- Tạo tác vụ khởi động quyền admin an toàn hơn.
 
 **Cài**
 - `gotiengviet-{version}-setup.exe`: bản cài, không cần quyền admin.
