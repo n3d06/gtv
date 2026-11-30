@@ -2,6 +2,7 @@
 #include "gtv.h"
 
 #define RING_SIZE 256 /* hàng đợi log, lũy thừa của 2 */
+#define WM_HOOK_PAUSE (WM_APP + 4) /* gửi tới luồng hook; wParam 1: gỡ hook, 0: cài lại */
 
 static KeyEvent g_ring[RING_SIZE];
 static volatile LONG g_head, g_tail;
@@ -35,14 +36,15 @@ static DWORD mod_bit(DWORD vk)
  * Hook có thể không thấy lúc nhả phím (Win+L, UAC), làm Ctrl/Alt/Win bị kẹt.
  * Không đối chiếu khi đang chờ phát lại: trạng thái thật lúc đó chưa cập nhật.
  */
+static const BYTE MOD_VKS[8] = { /* cùng thứ tự với bit MOD_* */
+    VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN,
+};
+
 static void resync_mods(void)
 {
-    static const BYTE vks[8] = { /* cùng thứ tự với bit MOD_* */
-        VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN,
-    };
     int i;
     for (i = 0; i < 8; i++)
-        if ((g_mods & (1u << i)) && !(GetAsyncKeyState(vks[i]) & 0x8000)) g_mods &= ~(1u << i);
+        if ((g_mods & (1u << i)) && !(GetAsyncKeyState(MOD_VKS[i]) & 0x8000)) g_mods &= ~(1u << i);
 }
 
 static LRESULT CALLBACK ll_proc(int code, WPARAM wp, LPARAM lp)
@@ -90,6 +92,25 @@ static LRESULT CALLBACK mouse_proc(int code, WPARAM wp, LPARAM lp)
     return CallNextHookEx(0, code, wp, lp);
 }
 
+/* Hook phải cài và gỡ trên chính luồng này. Lúc gỡ, phím nhả không tới được hook nên
+ * khi cài lại phải đọc lại phím bổ trợ đang giữ. */
+static void install(int on)
+{
+    int i;
+    if (on && !g_hook) {
+        g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, ll_proc, GetModuleHandleW(0), 0);
+        g_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouse_proc, GetModuleHandleW(0), 0);
+        g_mods = 0;
+        for (i = 0; i < 8; i++)
+            if (GetAsyncKeyState(MOD_VKS[i]) & 0x8000) g_mods |= 1u << i;
+        engine_resume();
+    } else if (!on && g_hook) {
+        if (g_mouse) UnhookWindowsHookEx(g_mouse);
+        UnhookWindowsHookEx(g_hook);
+        g_hook = g_mouse = 0;
+    }
+}
+
 static DWORD WINAPI hook_thread(void *arg)
 {
     MSG msg;
@@ -97,18 +118,24 @@ static DWORD WINAPI hook_thread(void *arg)
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     PeekMessageW(&msg, 0, WM_USER, WM_USER, PM_NOREMOVE); /* tạo hàng đợi message */
     engine_init();
-    g_hook = SetWindowsHookExW(WH_KEYBOARD_LL, ll_proc, GetModuleHandleW(0), 0);
-    g_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouse_proc, GetModuleHandleW(0), 0);
+    install(1);
     SetEvent(g_ready);
     if (!g_hook) return 1;
     while (GetMessageW(&msg, 0, 0, 0) > 0) {
+        if (!msg.hwnd && msg.message == WM_HOOK_PAUSE) {
+            install(!msg.wParam);
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (g_mouse) UnhookWindowsHookEx(g_mouse);
-    UnhookWindowsHookEx(g_hook);
-    g_hook = 0;
+    install(0);
     return 0;
+}
+
+void hook_pause(int pause)
+{
+    if (g_thread) PostThreadMessageW(g_tid, WM_HOOK_PAUSE, pause != 0, 0);
 }
 
 int hook_start(HANDLE log_evt)

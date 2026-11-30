@@ -35,6 +35,7 @@ void hook_stop(void);
 int hook_pop(KeyEvent *e);
 LONG hook_dropped(void);
 LONG hook_skipped_self(void);
+void hook_pause(int pause); /* 1: gỡ hẳn hook (app loại trừ), 0: cài lại */
 
 /* emit.c: xóa `bs` ký tự, gửi `text`, phát lại `vk` nếu khác 0, trong một lần SendInput.
  * `pad`: gõ ký tự đệm trước để thay phần gợi ý đang bôi đen. */
@@ -62,6 +63,7 @@ void engine_set_hotkey(DWORD hk);
 DWORD engine_hotkey(void);
 int engine_key(const KBDLLHOOKSTRUCT *k, DWORD mods, HWND fg);
 void engine_mouse_click(void);
+void engine_resume(void); /* hook vừa cài lại: bỏ từ đang gõ, xét lại cửa sổ */
 void engine_toggle(void);
 int engine_enabled(void);
 int engine_is_elevated(void);

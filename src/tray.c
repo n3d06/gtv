@@ -18,6 +18,7 @@
 #define SS 4 /* vẽ icon to gấp SS lần rồi thu nhỏ để nét mượt */
 
 static HWND g_wnd;
+static HWINEVENTHOOK g_fg_hook;
 static UINT g_taskbar_created;
 static HICON g_icon_v, g_icon_e;
 static NOTIFYICONDATAW g_nid;
@@ -250,6 +251,29 @@ void tray_quit(void)
     DestroyWindow(g_wnd);
 }
 
+/* App loại trừ (thường là game): gỡ hẳn hook bàn phím để bộ gõ coi như không chạy.
+ * Không đọc được tên exe (tiến trình được bảo vệ) thì giữ hook. */
+static void check_foreground(void)
+{
+    static wchar_t path[MAX_PATH];
+    DWORD pid = 0, len = MAX_PATH;
+    HANDLE h = 0;
+    int ex = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid && pid != GetCurrentProcessId()) h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (h) {
+        ex = QueryFullProcessImageNameW(h, 0, path, &len) && exclude_has(path_base(path));
+        CloseHandle(h);
+    }
+    hook_pause(ex);
+}
+
+static void CALLBACK on_foreground(HWINEVENTHOOK hk, DWORD ev, HWND w, LONG obj, LONG child, DWORD tid, DWORD time)
+{
+    (void)hk; (void)ev; (void)w; (void)obj; (void)child; (void)tid; (void)time;
+    check_foreground();
+}
+
 /* Thông báo khay khi tự kiểm tra thấy bản mới; bấm vào thì mở trang tải. */
 static void notify_update(void)
 {
@@ -348,7 +372,9 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_TIMER:
         if (wp == TIMER_FILES) {
-            if (exclude_reload_if_changed() | macro_reload_if_changed()) settings_refresh(); /* số mục trên nút */
+            int ex = exclude_reload_if_changed();
+            if (ex | macro_reload_if_changed()) settings_refresh(); /* số mục trên nút */
+            if (ex) check_foreground();
             return 0;
         }
         if (wp == TIMER_ICON) {
@@ -403,12 +429,16 @@ int tray_run(void)
     SetTimer(g_wnd, TIMER_TRIM, TRIM_PERIOD_MS, 0);
     SetTimer(g_wnd, TIMER_FILES, 3000, 0);
     SetTimer(g_wnd, TIMER_UPDATE, UPDATE_FIRST_MS, 0);
+    g_fg_hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, on_foreground, 0, 0,
+                                WINEVENT_OUTOFCONTEXT);
+    check_foreground();
 
     while (GetMessageW(&msg, 0, 0, 0) > 0) {
         if (settings_dialog_message(&msg)) continue; /* Tab, Enter, Esc trong bảng điều khiển */
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    if (g_fg_hook) UnhookWinEvent(g_fg_hook);
     engine_set_notify(0);
     if (IsWindow(g_wnd)) DestroyWindow(g_wnd); /* thoát bằng Ctrl+C vẫn gỡ icon */
     return 1;

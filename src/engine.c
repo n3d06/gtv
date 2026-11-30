@@ -101,6 +101,13 @@ void engine_set_hotkey(DWORD hk)
 
 DWORD engine_hotkey(void) { return g_hotkey; }
 void engine_mouse_click(void) { g_mouse_reset = 1; }
+
+void engine_resume(void)
+{
+    g_fg = 0;
+    g_combo = 0;
+    g_mouse_reset = 1;
+}
 void engine_set_options(DWORD opts) { InterlockedExchange(&g_options, (LONG)(opts & OPT_ALL)); }
 DWORD engine_options(void) { return (DWORD)g_options; }
 void engine_set_notify(HWND w) { g_notify = w; }
