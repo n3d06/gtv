@@ -309,7 +309,11 @@ int engine_key(const KBDLLHOOKSTRUCT *k, DWORD mods, HWND fg)
     } else if (vk == VK_BACK) {
         sw = telex_backspace(&g_tx, &e);
     } else if (vk >= 'A' && vk <= 'Z') {
-        int upper = ((mods & (MOD_LSHIFT | MOD_RSHIFT)) != 0) ^ g_caps;
+        int upper;
+        /* Caps Lock có thể đổi mà hook không thấy (màn hình khóa, Shift tắt Caps, app khác chặn):
+         * đọc lại trạng thái thật, trừ khi còn phím chờ phát lại (Caps phát lại chưa tới hệ thống). */
+        if (!emit_pending()) g_caps = GetKeyState(VK_CAPITAL) & 1;
+        upper = ((mods & (MOD_LSHIFT | MOD_RSHIFT)) != 0) ^ g_caps;
         sw = telex_key(&g_tx, (wchar_t)(upper ? vk : vk + 32), &e);
     } else if (g_tx.vni && vk >= '0' && vk <= '9' && !(mods & (MOD_LSHIFT | MOD_RSHIFT)) && types_digit(vk, fg)) {
         sw = telex_key(&g_tx, (wchar_t)vk, &e); /* số hàng trên; Shift+số là ký hiệu */

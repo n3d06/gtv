@@ -13,6 +13,10 @@ static int g_n;
 static DWORD g_mods; /* phím bổ trợ đang giữ, theo dõi như hook thật */
 static int g_caps;   /* Caps Lock của "hệ thống" */
 
+/* engine.c đọc Caps Lock qua GetKeyState: trỏ con trỏ import sang Caps Lock mô phỏng. */
+static SHORT WINAPI fake_GetKeyState(int vk) { return (SHORT)(vk == VK_CAPITAL && g_caps); }
+SHORT (WINAPI *__imp_GetKeyState)(int) = fake_GetKeyState;
+
 static void field_clear(void) { g_n = 0; }
 
 /* App nhận một phím đi qua: chèn ký tự tương ứng (tối giản). */
@@ -169,8 +173,6 @@ int main(void)
 {
     SetConsoleOutputCP(CP_UTF8);
     engine_init();
-    g_caps = GetKeyState(VK_CAPITAL) & 1;
-    if (g_caps) tap(VK_CAPITAL); /* test viết cho Caps Lock tắt */
 
     /* Gõ chữ, Shift, ngắt từ */
     T("tieengs vieetj", L"tiếng việt");
@@ -217,6 +219,10 @@ int main(void)
     expect_field("CapsLock vieetj", L"VIỆT");
     fresh(); tap(VK_CAPITAL); type("Vieetj"); tap(VK_CAPITAL);
     expect_field("CapsLock + Shift Vieetj", L"vIỆT");
+    fresh(); g_caps = 1; type("vieetj"); g_caps = 0; /* Caps đổi mà hook không thấy */
+    expect_field("CapsLock ngoai hook", L"VIỆT");
+    fresh(); tap(VK_CAPITAL); g_caps = 0; type("nos"); /* Caps tắt mà hook không thấy */
+    expect_field("CapsLock tat ngoai hook", L"nó");
 
     /* Ctrl+phím là phím tắt: đi thẳng tới app và kết thúc từ */
     fresh(); type("a"); key(VK_LCONTROL, 0); tap('C'); key(VK_LCONTROL, 1); type("s");
