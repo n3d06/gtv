@@ -12,7 +12,7 @@ if not exist build\test mkdir build\test
 set CFLAGS=/nologo /utf-8 /W4 /WX
 set NOCRT=/O1 /GS- /Zl
 set SRC=telex engine hook emit log main selftest tray ui settings listedit autostart datafile exclude macro update nocrt
-set LIBS=kernel32.lib user32.lib gdi32.lib shell32.lib advapi32.lib comctl32.lib uxtheme.lib dwmapi.lib winhttp.lib
+set LIBS=kernel32.lib user32.lib gdi32.lib shell32.lib advapi32.lib comctl32.lib uxtheme.lib dwmapi.lib winhttp.lib winmm.lib
 rem Phien ban trong exe (de kiem tra cap nhat); khong co GTV_VERSION thi la 0.0.0-dev
 set VERDEF=
 if defined GTV_VERSION set VERDEF=/DGTV_VERSION=\"%GTV_VERSION%\"

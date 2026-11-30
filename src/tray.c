@@ -2,6 +2,7 @@
  * nạp lại file danh sách, tự kiểm tra cập nhật, trả bớt bộ nhớ định kỳ. */
 #include "gtv.h"
 #include <shellapi.h>
+#include <mmsystem.h>
 
 #define WM_TRAY (WM_APP + 1)
 #define ID_TOGGLE 1
@@ -155,11 +156,21 @@ static void save_hotkey(void)
     RegSetKeyValueW(HKEY_CURRENT_USER, APP_KEY, L"Hotkey", REG_DWORD, &v, sizeof v);
 }
 
-/* Beep của kernel32: không thêm DLL, vẫn kêu khi bộ âm thanh Windows là "No sounds".
- * Chạy trên luồng giao diện nên không làm chậm hook. */
-static void beep(DWORD freq, DWORD ms)
+/* Âm bật/tắt của Windows (Speech On/Off), phát nền nên không chặn luồng giao diện.
+ * Bản Windows rút gọn không có file thì dùng Beep. */
+static void play_toggle(int on)
 {
-    if (g_sound) Beep(freq, ms);
+    static wchar_t path[MAX_PATH + 32];
+    UINT n;
+    if (!g_sound) return;
+    n = GetWindowsDirectoryW(path, MAX_PATH);
+    if (n && n < MAX_PATH) {
+        lstrcatW(path, on ? L"\\Media\\Speech On.wav" : L"\\Media\\Speech Off.wav");
+        if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES &&
+            PlaySoundW(path, 0, SND_FILENAME | SND_ASYNC | SND_NODEFAULT))
+            return;
+    }
+    Beep(on ? 1000 : 500, 70);
 }
 
 static void load_sound(void)
@@ -362,7 +373,7 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_GTV_STATE:
         update_icon(NIM_MODIFY);
         settings_refresh();
-        beep(engine_enabled() ? 1000 : 500, 70);
+        play_toggle(engine_enabled());
         return 0;
     case WM_SETTINGCHANGE:
         if (lp && lstrcmpW((const wchar_t *)lp, L"ImmersiveColorSet") == 0) {
