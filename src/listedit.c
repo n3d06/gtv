@@ -111,13 +111,13 @@ static void load_rows(UiWin *u)
 
 /* Ghi cả danh sách đang hiện ra file, rồi cập nhật số mục trên bảng điều khiển. Ghi lỗi
  * (file đang bị chương trình khác giữ...) thì báo và hiện lại đúng nội dung trong file. */
-static void save(UiWin *u)
+static int save(UiWin *u)
 {
     static wchar_t keys[MACRO_MAX][MACRO_KEY_LEN + EXCLUDE_NAME_LEN], values[MACRO_MAX][MACRO_VALUE_MAX + 1];
     static const wchar_t *pk[MACRO_MAX], *pv[MACRO_MAX];
     wchar_t row[ROW_MAX];
     HWND lv = list_of(u);
-    int i, n = 0, count = ListView_GetItemCount(lv);
+    int i, n = 0, count = ListView_GetItemCount(lv), ok;
     for (i = 0; i < count && n < MACRO_MAX; i++) {
         ListView_GetItemText(lv, i, 0, row, ROW_MAX);
         if (!split(u, row, keys[n], values[n])) continue;
@@ -125,13 +125,15 @@ static void save(UiWin *u)
         pv[n] = values[n];
         n++;
     }
-    if (!(is_macro(u) ? macro_save(pk, pv, n) : exclude_save(pk, n))) {
+    ok = is_macro(u) ? macro_save(pk, pv, n) : exclude_save(pk, n);
+    if (!ok) {
         load_rows(u);
         MessageBoxW(u->w, L"Không lưu được file danh sách. File có thể đang được chương trình khác mở.",
                     L"gotiengviet", MB_OK | MB_ICONWARNING);
     }
     size_column(u);
     settings_refresh();
+    return ok;
 }
 
 /* Bỏ khoảng trắng hai đầu chữ trong ô, trả độ dài. */
@@ -154,6 +156,11 @@ static int read_entry(const UiWin *u, wchar_t *row, wchar_t *key)
         if (!macro_parse(row, key, value)) return 0;
         wsprintfW(row, L"%s - %s", key, value); /* viết lại cho đều một kiểu */
         return 1;
+    }
+    if (path_base(row) != row) { /* dán cả đường dẫn: bộ gõ chỉ so tên file */
+        const wchar_t *b = path_base(row);
+        for (n = 0; b[n]; n++) row[n] = b[n];
+        row[n] = 0;
     }
     if (!n || n + 4 >= EXCLUDE_NAME_LEN) return 0;
     if (n < 4 || lstrcmpiW(row + n - 4, L".exe") != 0) lstrcatW(row, L".exe"); /* "abc" là abc.exe */
@@ -180,9 +187,10 @@ static void add(UiWin *u)
         MessageBeep(MB_ICONWARNING);
         return;
     }
-    save(u);
-    select_row(lv, i);
-    SetWindowTextW(entry_of(u), L"");
+    if (save(u)) {
+        select_row(lv, i);
+        SetWindowTextW(entry_of(u), L""); /* lưu lỗi thì giữ chữ trong ô để thử lại */
+    }
     SetFocus(entry_of(u));
 }
 
@@ -223,12 +231,12 @@ static BOOL CALLBACK add_running_app(HWND w, LPARAM lp)
 {
     UiWin *u = (UiWin *)lp;
     wchar_t path[MAX_PATH];
-    DWORD pid = 0, len = MAX_PATH;
+    DWORD pid, len = MAX_PATH;
     HANDLE h;
     if (!IsWindowVisible(w) || GetWindow(w, GW_OWNER) || (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) ||
         !GetWindowTextLengthW(w))
         return TRUE;
-    GetWindowThreadProcessId(w, &pid);
+    pid = window_pid(w);
     if (pid == GetCurrentProcessId()) return TRUE;
     h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!h) return TRUE;
@@ -256,7 +264,7 @@ static void fill(UiWin *u)
     if (is_macro(u)) {
         SendMessageW(entry_of(u), EM_LIMITTEXT, ROW_MAX - 1, 0);
     } else {
-        SendMessageW(entry_of(u), CB_LIMITTEXT, EXCLUDE_NAME_LEN - 5, 0);
+        SendMessageW(entry_of(u), CB_LIMITTEXT, MAX_PATH, 0); /* cho dán cả đường dẫn; read_entry cắt lấy tên */
         EnumWindows(add_running_app, (LPARAM)u);
     }
     size_column(u);

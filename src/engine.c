@@ -53,6 +53,28 @@ static int name_in(const wchar_t *exe, const wchar_t *const *list)
     return 0;
 }
 
+static BOOL CALLBACK find_app_child(HWND w, LPARAM lp)
+{
+    DWORD *pid = (DWORD *)lp, p = 0;
+    GetWindowThreadProcessId(w, &p);
+    if (!p || p == pid[0]) return TRUE;
+    pid[1] = p;
+    return FALSE;
+}
+
+/* App UWP chạy trong khung của ApplicationFrameHost.exe: tiến trình thật là cửa sổ con. */
+DWORD window_pid(HWND w)
+{
+    wchar_t cls[32];
+    DWORD pid[2] = {0, 0};
+    GetWindowThreadProcessId(w, &pid[0]);
+    if (GetClassNameW(w, cls, 32) && lstrcmpW(cls, L"ApplicationFrameWindow") == 0) {
+        EnumChildWindows(w, find_app_child, (LPARAM)pid);
+        if (pid[1]) return pid[1];
+    }
+    return pid[0];
+}
+
 static void classify_fg(HWND fg)
 {
     static wchar_t path[MAX_PATH];
@@ -60,7 +82,7 @@ static void classify_fg(HWND fg)
     HANDLE h;
     g_fg_blocked = g_fg_pad = g_fg_excluded = 0;
     if (!fg) return;
-    GetWindowThreadProcessId(fg, &pid);
+    pid = window_pid(fg);
     if (pid == GetCurrentProcessId()) return;
     h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!h) {
@@ -104,6 +126,8 @@ void engine_mouse_click(void) { g_mouse_reset = 1; }
 
 void engine_resume(void)
 {
+    g_caps = GetKeyState(VK_CAPITAL) & 1; /* có thể đã bấm Caps Lock lúc hook bị gỡ */
+    g_caps_down = 0;
     g_fg = 0;
     g_combo = 0;
     g_mouse_reset = 1;

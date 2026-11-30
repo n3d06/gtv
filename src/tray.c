@@ -267,10 +267,9 @@ void tray_quit(void)
 static void check_foreground(void)
 {
     static wchar_t path[MAX_PATH];
-    DWORD pid = 0, len = MAX_PATH;
+    DWORD pid = window_pid(GetForegroundWindow()), len = MAX_PATH;
     HANDLE h = 0;
     int ex = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (pid && pid != GetCurrentProcessId()) h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (h) {
         ex = QueryFullProcessImageNameW(h, 0, path, &len) && exclude_has(path_base(path));

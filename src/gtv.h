@@ -67,6 +67,7 @@ void engine_resume(void); /* hook vừa cài lại: bỏ từ đang gõ, xét l�
 void engine_toggle(void);
 int engine_enabled(void);
 int engine_is_elevated(void);
+DWORD window_pid(HWND w); /* tiến trình của cửa sổ; app UWP thì lấy tiến trình thật, không phải khung */
 void engine_set_notify(HWND w);
 
 /* Tùy chọn dạng bit, lưu chung một giá trị registry: luồng giao diện đặt, luồng hook

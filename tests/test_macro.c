@@ -80,6 +80,9 @@ int main(void)
                macro_parse(L"  ab - cd ef  ", key, value) && !lstrcmpW(key, L"ab") && !lstrcmpW(value, L"cd ef"));
         expect("ô nhập: thiếu nội dung", !macro_parse(L"ab -", key, value));
         expect("ô nhập: trống", !macro_parse(L"   ", key, value));
+        expect("ô nhập: chữ tắt có chữ số", !macro_parse(L"k2 - không", key, value));
+        expect("ô nhập: chữ tắt có dấu câu", !macro_parse(L"a.b - x", key, value));
+        expect("ô nhập: chữ tắt có dấu tiếng Việt", macro_parse(L"đc - được", key, value));
     }
 
     DeleteFileW(file);

@@ -34,13 +34,15 @@ static int is_blank(wchar_t c) { return c == ' ' || c == '\t'; }
  * "-5 độ" vẫn giữ nguyên. */
 static int parse_range(const wchar_t *a, const wchar_t *b, Macro *m)
 {
-    const wchar_t *k = a, *v;
+    const wchar_t *k = a, *v, *p;
     while (a < b && !is_blank(*a) && *a != ':' && *a != '=') a++;
     v = a;
     while (v < b && is_blank(*v)) v++;
     if (v < b && (*v == ':' || *v == '=' || (*v == '-' && (v + 1 == b || is_blank(v[1]))))) v++;
     while (v < b && is_blank(*v)) v++;
     if (a == k || a - k >= MACRO_KEY_LEN || v == b) return 0;
+    for (p = k; p < a; p++)
+        if (!IsCharAlphaW(*p)) return 0; /* bộ gõ coi chữ số, dấu câu là hết từ: chữ tắt như k2 không bao giờ khớp */
     m->klen = (int)(a - k);
     m->vlen = (int)(b - v) < MACRO_VALUE_MAX ? (int)(b - v) : MACRO_VALUE_MAX;
     lstrcpynW(m->key, k, m->klen + 1);
