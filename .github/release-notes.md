@@ -6,7 +6,7 @@ Bộ gõ tiếng Việt cho Windows 10/11.
 - **Âm báo bật/tắt** dùng âm Speech On/Off của Windows thay cho tiếng bíp, chỉnh được trong Volume mixer.
 
 **Sửa lỗi**
-- Caps Lock bị đảo hoa/thường sau khi rời app loại trừ nếu đã bấm Caps trong app đó.
+- Chữ bộ gõ viết lại (ó, ị, ỗi…) bị in hoa dù Caps Lock đang tắt: giờ luôn đọc trạng thái Caps Lock thật, kể cả khi Caps đổi ở màn hình khóa, trong app loại trừ hay do Shift tắt Caps.
 - App Microsoft Store (UWP) giờ loại trừ được bằng tên exe thật của app.
 - Danh sách app loại trừ: dán cả đường dẫn thì tự lấy tên file.
 - Danh sách gõ tắt: chữ tắt chỉ nhận chữ cái (chữ tắt có chữ số như `k2` trước giờ không bao giờ chạy).
