@@ -199,6 +199,13 @@ static int replay_if_pending(const KBDLLHOOKSTRUCT *k)
     return emit_push(0, 0, 0, (WORD)k->vkCode, (WORD)k->scanCode, fl, 0);
 }
 
+/* Phím số hàng trên có ra đúng chữ số không: bàn phím AZERTY ra é, è, à khi không giữ Shift. */
+static int types_digit(DWORD vk, HWND fg)
+{
+    HKL hkl = GetKeyboardLayout(GetWindowThreadProcessId(fg, 0));
+    return (MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, hkl) & 0x7FFFFFFF) == vk;
+}
+
 /* Phím kết thúc chữ tắt: dấu cách, dấu câu, Enter, Tab (không tính chữ số). */
 static int ends_macro(DWORD vk)
 {
@@ -269,6 +276,7 @@ int engine_key(const KBDLLHOOKSTRUCT *k, DWORD mods, HWND fg)
     if (is_modifier(vk)) return replay_if_pending(k);
     g_tx.old_style = (g_options & OPT_OLD_STYLE) != 0;
     g_tx.w_alone = (g_options & OPT_W_ALONE) != 0;
+    g_tx.vni = (g_options & OPT_VNI) != 0;
 
     if (!g_enabled || g_fg_blocked || g_fg_excluded ||
         (mods & (MOD_LCTRL | MOD_RCTRL | MOD_LALT | MOD_RALT | MOD_LWIN | MOD_RWIN))) {
@@ -279,6 +287,8 @@ int engine_key(const KBDLLHOOKSTRUCT *k, DWORD mods, HWND fg)
     } else if (vk >= 'A' && vk <= 'Z') {
         int upper = ((mods & (MOD_LSHIFT | MOD_RSHIFT)) != 0) ^ g_caps;
         sw = telex_key(&g_tx, (wchar_t)(upper ? vk : vk + 32), &e);
+    } else if (g_tx.vni && vk >= '0' && vk <= '9' && !(mods & (MOD_LSHIFT | MOD_RSHIFT)) && types_digit(vk, fg)) {
+        sw = telex_key(&g_tx, (wchar_t)vk, &e); /* số hàng trên; Shift+số là ký hiệu */
     } else if (expand_macro(k)) {
         return 1;
     } else if (inserts_one_char(vk)) {

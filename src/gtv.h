@@ -75,7 +75,8 @@ void engine_set_notify(HWND w);
 #define OPT_W_ALONE 2     /* w đứng riêng thành ư */
 #define OPT_MACRO 4       /* gõ tắt */
 #define OPT_AUTO_UPDATE 8 /* tự kiểm tra cập nhật mỗi ngày */
-#define OPT_ALL (OPT_OLD_STYLE | OPT_W_ALONE | OPT_MACRO | OPT_AUTO_UPDATE)
+#define OPT_VNI 16        /* kiểu gõ VNI thay cho Telex */
+#define OPT_ALL (OPT_OLD_STYLE | OPT_W_ALONE | OPT_MACRO | OPT_AUTO_UPDATE | OPT_VNI)
 #define OPT_DEFAULT (OPT_MACRO | OPT_AUTO_UPDATE)
 void engine_set_options(DWORD opts);
 DWORD engine_options(void);

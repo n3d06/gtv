@@ -129,6 +129,7 @@ void telex_init(Telex *t)
     telex_reset(t);
     t->old_style = 0;
     t->w_alone = 0;
+    t->vni = 0;
 }
 
 #define MAX_GAP 8
@@ -161,8 +162,9 @@ static void append(Telex *t, int c, int up)
     x->from_w = 0;
 }
 
-static int tone_of(int c)
+static int tone_of(const Telex *t, int c)
 {
+    if (t->vni) return c >= '1' && c <= '5' ? c - '0' : 0;
     switch (c) {
     case 's': return 1;
     case 'f': return 2;
@@ -249,11 +251,66 @@ static int do_w(Telex *t, int ns, int ne, int up)
     return 1;
 }
 
+/* Gõ lại đúng phím thì hủy và giữ phím đó như chữ thường (a66 → a6). */
+static int toggle_mod(Telex *t, int i, int mod, int c, int up)
+{
+    TelexChar *x = &t->ch[i];
+    if (x->mod == mod) {
+        x->mod = M_NONE;
+        append(t, c, up);
+    } else {
+        x->mod = (unsigned char)mod;
+    }
+    return 1;
+}
+
+/* VNI: 0 xóa dấu thanh, 6 mũ (â ê ô), 7 móc (ơ ư, uo7 → ươ), 8 trăng (ă), 9 đ. */
+static int apply_vni(Telex *t, int ns, int ne, int c, int up)
+{
+    int i;
+    switch (c) {
+    case '0':
+        if (!t->tone) return 0;
+        t->tone = 0;
+        return 1;
+    case '6':
+        for (i = ne - 1; i >= ns; i--) {
+            if (t->ch[i].c != 'a' && t->ch[i].c != 'e' && t->ch[i].c != 'o') continue;
+            if (t->ch[i].c == 'o' && i > ns && t->ch[i - 1].c == 'u' && t->ch[i - 1].mod == M_HORN)
+                t->ch[i - 1].mod = M_NONE; /* ươ6 → uô */
+            return toggle_mod(t, i, M_CIRC, c, up);
+        }
+        return 0;
+    case '7':
+        for (i = ns; i + 1 < ne; i++) {
+            TelexChar *u = &t->ch[i], *o = &t->ch[i + 1];
+            if (u->c != 'u' || o->c != 'o') continue;
+            if (u->mod == M_HORN && o->mod == M_HORN) {
+                u->mod = o->mod = M_NONE;
+                append(t, c, up);
+            } else {
+                u->mod = o->mod = M_HORN;
+            }
+            return 1;
+        }
+        for (i = ns; i < ne; i++)
+            if (t->ch[i].c == 'u' || t->ch[i].c == 'o') return toggle_mod(t, i, M_HORN, c, up);
+        return 0;
+    case '8':
+        for (i = ns; i < ne; i++)
+            if (t->ch[i].c == 'a') return toggle_mod(t, i, M_BREVE, c, up);
+        return 0;
+    case '9':
+        return t->n > 0 && t->ch[0].c == 'd' ? toggle_mod(t, 0, M_STROKE, c, up) : 0;
+    }
+    return 0;
+}
+
 static int apply_key(Telex *t, int c, int up)
 {
     int ns, ne, tone;
     if (!parse(t, &ns, &ne)) return 0;
-    tone = tone_of(c);
+    tone = tone_of(t, c);
     if (tone) {
         if (ne == ns) return 0;
         if (t->tone == tone) {
@@ -264,6 +321,7 @@ static int apply_key(Telex *t, int c, int up)
         }
         return 1;
     }
+    if (t->vni) return apply_vni(t, ns, ne, c, up);
     switch (c) {
     case 'z':
         if (!t->tone) return 0;
@@ -273,15 +331,8 @@ static int apply_key(Telex *t, int c, int up)
         return do_circ(t, ns, ne, c, up);
     case 'w':
         return do_w(t, ns, ne, up);
-    case 'd':
-        if (t->n != 1 || t->ch[0].c != 'd') return 0;
-        if (t->ch[0].mod == M_STROKE) {
-            t->ch[0].mod = M_NONE;
-            append(t, 'd', up);
-        } else {
-            t->ch[0].mod = M_STROKE;
-        }
-        return 1;
+    case 'd': /* như Unikey: d gõ ở đâu trong từ cũng đổi d đầu từ thành đ (did → đi) */
+        return t->n > 0 && t->ch[0].c == 'd' ? toggle_mod(t, 0, M_STROKE, 'd', up) : 0;
     }
     return 0;
 }
@@ -299,17 +350,23 @@ static int make_edit(const wchar_t *old, int olen, const wchar_t *nw, int nlen, 
 int telex_key(Telex *t, wchar_t wc, TelexEdit *e)
 {
     wchar_t old[TELEX_MAX_CHARS], nw[TELEX_MAX_CHARS];
-    int olen, nlen, i, up, c;
+    int olen, nlen, i, up, c, digit = wc >= '0' && wc <= '9';
 
     if (wc >= 'A' && wc <= 'Z') { up = 1; c = wc - 'A' + 'a'; }
     else if (wc >= 'a' && wc <= 'z') { up = 0; c = wc; }
+    else if (t->vni && digit) { up = 0; c = wc; }
     else { telex_break(t); return 0; }
 
+    /* Chữ số không làm dấu thì kết thúc từ, như khi gõ Telex. */
+    if (digit && (t->dead || t->n >= TELEX_MAX_CHARS - 1)) { telex_break(t); return 0; }
     if (t->dead) return 0;
     if (t->n >= TELEX_MAX_CHARS - 1) { t->dead = 1; t->gap = 0; return 0; }
 
     olen = telex_render(t, old);
-    if (!apply_key(t, c, up)) append(t, c, up);
+    if (!apply_key(t, c, up)) {
+        if (digit) { telex_break(t); return 0; }
+        append(t, c, up);
+    }
     nlen = telex_render(t, nw);
 
     if (nlen == olen + 1 && nw[olen] == wc) {

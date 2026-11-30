@@ -13,6 +13,7 @@ enum {
     ID_CLOSE = IDOK, ID_EXIT = 10, ID_EXCLUDE, ID_MACROS, ID_DEFAULT, ID_UPDATE, ID_UPDATE_TEXT,
     ID_ENABLE = 20, ID_OLD_STYLE, ID_W_ALONE, ID_MACRO, ID_SOUND, ID_AUTOSTART, ID_AUTO_UPDATE, ID_ADMIN,
     ID_HK = 40, /* + chỉ số trong HOTKEY_PRESETS */
+    ID_TELEX = 50, ID_VNI,
 };
 
 #define GROUP (WS_GROUP | WS_TABSTOP)
@@ -30,22 +31,26 @@ static const UiCtl CTLS[] = {
     {L"BUTTON", L"Alt+Z", BS_AUTORADIOBUTTON, ID_HK + 1, 196, 60, 62, 22},
     {L"BUTTON", L"Ctrl+Space", BS_AUTORADIOBUTTON, ID_HK + 2, 260, 60, 96, 22},
 
-    /* Ô dài chiếm cả dòng, ô ngắn xếp hai cột. */
-    {L"BUTTON", L"Đặt dấu kiểu cũ (hòa, khỏe, thúy)", CHECK, ID_OLD_STYLE, 26, 124, 330, 22},
-    {L"BUTTON", L"Gõ w thành ư", CHECK, ID_W_ALONE, 26, 148, 164, 22},
-    {L"BUTTON", L"Bật gõ tắt", CHECK, ID_MACRO, 194, 148, 164, 22},
-    {L"BUTTON", L"Âm báo khi bật/tắt", CHECK, ID_SOUND, 26, 172, 164, 22},
-    {L"BUTTON", L"Tự kiểm tra cập nhật", CHECK, ID_AUTO_UPDATE, 194, 172, 164, 22},
-    {L"BUTTON", L"Khởi động cùng Windows", CHECK, ID_AUTOSTART, 26, 196, 164, 22},
-    {L"BUTTON", L"Chạy với quyền admin", CHECK, ID_ADMIN, 194, 196, 164, 22},
+    {L"STATIC", L"Kiểu gõ:", SS_LEFT | SS_CENTERIMAGE | WS_GROUP, -1, 26, 124, 82, 22},
+    {L"BUTTON", L"Telex", BS_AUTORADIOBUTTON | GROUP, ID_TELEX, 110, 124, 84, 22},
+    {L"BUTTON", L"VNI", BS_AUTORADIOBUTTON, ID_VNI, 196, 124, 62, 22},
 
-    {L"STATIC", L"", SS_CENTER | WS_GROUP, ID_UPDATE_TEXT, 372, 152, 134, 38},
-    {L"BUTTON", L"Kiểm tra cập nhật", PUSH, ID_UPDATE, 378, 194, 122, 30},
+    /* Ô dài chiếm cả dòng, ô ngắn xếp hai cột. */
+    {L"BUTTON", L"Đặt dấu kiểu cũ (hòa, khỏe, thúy)", CHECK, ID_OLD_STYLE, 26, 148, 330, 22},
+    {L"BUTTON", L"Gõ w thành ư", CHECK, ID_W_ALONE, 26, 172, 164, 22},
+    {L"BUTTON", L"Bật gõ tắt", CHECK, ID_MACRO, 194, 172, 164, 22},
+    {L"BUTTON", L"Âm báo khi bật/tắt", CHECK, ID_SOUND, 26, 196, 164, 22},
+    {L"BUTTON", L"Tự kiểm tra cập nhật", CHECK, ID_AUTO_UPDATE, 194, 196, 164, 22},
+    {L"BUTTON", L"Khởi động cùng Windows", CHECK, ID_AUTOSTART, 26, 220, 164, 22},
+    {L"BUTTON", L"Chạy với quyền admin", CHECK, ID_ADMIN, 194, 220, 164, 22},
+
+    {L"STATIC", L"", SS_CENTER | WS_GROUP, ID_UPDATE_TEXT, 372, 176, 134, 38},
+    {L"BUTTON", L"Kiểm tra cập nhật", PUSH, ID_UPDATE, 378, 218, 122, 30},
 
     /* Chữ trên hai nút danh sách có thêm số mục, đặt trong settings_refresh. */
-    {L"BUTTON", L"", PUSH, ID_EXCLUDE, 12, 238, 196, 30},
-    {L"BUTTON", L"", PUSH, ID_MACROS, 216, 238, 150, 30},
-    {L"BUTTON", L"Mặc định", PUSH, ID_DEFAULT, 378, 238, 122, 30},
+    {L"BUTTON", L"", PUSH, ID_EXCLUDE, 12, 262, 196, 30},
+    {L"BUTTON", L"", PUSH, ID_MACROS, 216, 262, 150, 30},
+    {L"BUTTON", L"Mặc định", PUSH, ID_DEFAULT, 378, 262, 122, 30},
 };
 #define NCTLS (int)(sizeof CTLS / sizeof CTLS[0])
 
@@ -56,14 +61,14 @@ typedef struct {
 
 static const Group GROUPS[] = {
     {L"Điều khiển", 12, 6, 354, 88},
-    {L"Tùy chọn", 12, 100, 354, 126},
+    {L"Tùy chọn", 12, 100, 354, 150},
 };
 #define NGROUPS (int)(sizeof GROUPS / sizeof GROUPS[0])
 
 static HWND g_ctl[NCTLS];
 static HTHEME g_theme;
 static void open_theme(UiWin *u);
-static UiWin g_win = {CTLS, NCTLS, g_ctl, 512, 280, open_theme, open_theme};
+static UiWin g_win = {CTLS, NCTLS, g_ctl, 512, 304, open_theme, open_theme};
 
 static void set_check(int id, int on)
 {
@@ -102,8 +107,11 @@ void settings_refresh(void)
     SetDlgItemTextW(g_win.w, ID_MACROS, s);
     set_check(ID_ENABLE, engine_enabled());
     for (i = 0; i < N_HOTKEY_PRESETS; i++) set_check(ID_HK + i, HOTKEY_PRESETS[i] == engine_hotkey());
+    set_check(ID_TELEX, !(opts & OPT_VNI));
+    set_check(ID_VNI, opts & OPT_VNI);
     set_check(ID_OLD_STYLE, opts & OPT_OLD_STYLE);
     set_check(ID_W_ALONE, opts & OPT_W_ALONE);
+    EnableWindow(GetDlgItem(g_win.w, ID_W_ALONE), !(opts & OPT_VNI)); /* chỉ có nghĩa với Telex */
     set_check(ID_MACRO, opts & OPT_MACRO);
     set_check(ID_SOUND, tray_sound());
     set_check(ID_AUTOSTART, autostart_enabled());
@@ -214,6 +222,8 @@ static void on_command(int id)
     case IDCANCEL: DestroyWindow(g_win.w); return;
     case ID_EXIT: tray_quit(); return;
     case ID_ENABLE: engine_toggle(); return; /* WM_GTV_STATE sẽ cập nhật ô */
+    case ID_TELEX: tray_set_options(engine_options() & ~OPT_VNI); break;
+    case ID_VNI: tray_set_options(engine_options() | OPT_VNI); break;
     case ID_OLD_STYLE: flip_option(OPT_OLD_STYLE); break;
     case ID_W_ALONE: flip_option(OPT_W_ALONE); break;
     case ID_MACRO: flip_option(OPT_MACRO); break;

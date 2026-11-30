@@ -108,6 +108,7 @@ static void type(const char *s)
         if (*s == '<') tap(VK_BACK);
         else if (*s == ' ') tap(VK_SPACE);
         else if (*s == '.') tap(VK_OEM_PERIOD);
+        else if (*s >= '0' && *s <= '9') tap((DWORD)*s);
         else if (*s >= 'A' && *s <= 'Z') { key(VK_LSHIFT, 0); tap((DWORD)*s); key(VK_LSHIFT, 1); }
         else tap((DWORD)(*s - 'a' + 'A'));
     }
@@ -187,6 +188,15 @@ int main(void)
     T("w ww", L"ư w");
     engine_set_options(0);
     T("hoaf w", L"hoà w");
+    T("a1 2010", L"a1 2010");
+
+    /* Kiểu gõ VNI: số hàng trên làm dấu, Shift+số là ký hiệu */
+    engine_set_options(OPT_VNI);
+    T("tie61ng Vie65t", L"tiếng Việt");
+    T("aa as 2010", L"aa as 2010");
+    fresh(); type("a"); key(VK_LSHIFT, 0); tap('1'); key(VK_LSHIFT, 1);
+    expect_field("Shift+số không làm dấu", L"a1");
+    engine_set_options(0);
 
     /* Gõ tắt */
     engine_set_options(OPT_MACRO);

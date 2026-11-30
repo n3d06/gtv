@@ -49,7 +49,7 @@ static void print_w(const wchar_t *s, int n)
 
 static int failures, total;
 
-static void check(const char *input, const wchar_t *expect, int old_style, int w_alone)
+static void check(const char *input, const wchar_t *expect, int old_style, int w_alone, int vni)
 {
     Telex t;
     Field f;
@@ -58,6 +58,7 @@ static void check(const char *input, const wchar_t *expect, int old_style, int w
     telex_init(&t);
     t.old_style = old_style;
     t.w_alone = w_alone;
+    t.vni = vni;
     f.n = 0;
     for (p = input; *p && ok; p++) ok = type_key(&t, &f, (wchar_t)*p);
     total++;
@@ -70,9 +71,10 @@ static void check(const char *input, const wchar_t *expect, int old_style, int w
     printf("\"%s\n", ok ? "" : " (lệnh xóa vượt quá ô)");
 }
 
-#define T(in, out) check(in, out, 0, 0)
-#define T_OLD(in, out) check(in, out, 1, 0)
-#define T_W(in, out) check(in, out, 0, 1)
+#define T(in, out) check(in, out, 0, 0, 0)
+#define T_OLD(in, out) check(in, out, 1, 0, 0)
+#define T_W(in, out) check(in, out, 0, 1, 0)
+#define T_VNI(in, out) check(in, out, 0, 0, 1)
 
 static void test_cases(void)
 {
@@ -109,6 +111,8 @@ static void test_cases(void)
     /* Gõ dấu ở cuối hoặc giữa từ */
     T("tiengse", L"tiếng"); T("tieesng", L"tiếng"); T("tana", L"tân");
     T("nguoiwf", L"người"); T("dduongwf", L"đường");
+    T("did", L"đi"); T("dongd", L"đong"); T("duongwfd", L"đường"); T("dieend", L"điên");
+    T("Did", L"Đi"); T("DID", L"ĐI"); T("didd", L"did"); T("dids", L"đí");
 
     /* Kiểu cũ */
     T_OLD("hoaf", L"hòa"); T_OLD("khoer", L"khỏe"); T_OLD("thuys", L"thúy");
@@ -141,6 +145,19 @@ static void test_cases(void)
     T("as b<<s", L"as"); T("tieengs Vieetj<<<<<< <j", L"tiện");
     T("hoa. <<f", L"hoà"); T("as <a", L"ấ"); T("as < f", L"á f");
     T("ddi <<<d", L"d"); T("bawts <<", L"bắ");
+
+    /* Kiểu gõ VNI */
+    T_VNI("a1", L"á"); T_VNI("a2", L"à"); T_VNI("a3", L"ả"); T_VNI("a4", L"ã"); T_VNI("a5", L"ạ");
+    T_VNI("a6", L"â"); T_VNI("a8", L"ă"); T_VNI("o6", L"ô"); T_VNI("o7", L"ơ"); T_VNI("u7", L"ư");
+    T_VNI("e6", L"ê"); T_VNI("d9", L"đ"); T_VNI("a10", L"a");
+    T_VNI("a11", L"a1"); T_VNI("a66", L"a6"); T_VNI("d99", L"d9"); T_VNI("uo77", L"uo7");
+    T_VNI("vie65t", L"việt"); T_VNI("viet65", L"việt"); T_VNI("tie61ng", L"tiếng");
+    T_VNI("nguoi72", L"người"); T_VNI("d9uong72", L"đường"); T_VNI("duong927", L"đường");
+    T_VNI("qua6n", L"quân"); T_VNI("hoa85c", L"hoặc"); T_VNI("hoa2", L"hoà"); T_VNI("di9", L"đi");
+    T_VNI("Vie65t Nam", L"Việt Nam"); T_VNI("VIE65T", L"VIỆT"); T_VNI("D9i", L"Đi");
+    T_VNI("2010", L"2010"); T_VNI("a b1", L"a b1"); T_VNI("as aa dd w", L"as aa dd w");
+    T_VNI("vie65t<", L"việ"); T_VNI("a1 <2", L"à");
+    T_VNI("muo76", L"muô"); T_VNI("muo76n1", L"muốn"); T_VNI("u7o6", L"uô");
 }
 
 /* Fuzz: chuỗi phím ngẫu nhiên, kiểm tra không tràn và ô luôn khớp chuỗi lõi đang giữ. */
@@ -153,17 +170,19 @@ static unsigned int rnd(void)
     return rng;
 }
 
-static void fuzz(int iterations)
+static void fuzz(int iterations, int vni)
 {
-    static const char keys[] = "aeiouydwsfrxjzqgnhtcmpAEOUWDS<<< .1";
+    const char *keys = vni ? "aeiouydqgnhtcmpAEOUD0123456789<<< ." : "aeiouydwsfrxjzqgnhtcmpAEOUWDS<<< .1";
+    int nkeys = lstrlenA(keys);
     Telex t;
     Field f;
     wchar_t r[TELEX_MAX_CHARS];
     int i, rl, bad = 0;
     telex_init(&t);
+    t.vni = vni;
     f.n = 0;
     for (i = 0; i < iterations && !bad; i++) {
-        wchar_t k = (wchar_t)keys[rnd() % (sizeof keys - 1)];
+        wchar_t k = (wchar_t)keys[rnd() % nkeys];
         if (f.n > FIELD_MAX - 64) { f.n = 0; telex_reset(&t); }
         if (!type_key(&t, &f, k)) { bad = 1; break; }
         if (t.n < 0 || t.n > TELEX_MAX_CHARS) { bad = 2; break; }
@@ -175,9 +194,9 @@ static void fuzz(int iterations)
     total++;
     if (bad) {
         failures++;
-        printf("SAI  fuzz lỗi loại %d ở bước %d\n", bad, i);
+        printf("SAI  fuzz %s lỗi loại %d ở bước %d\n", vni ? "VNI" : "Telex", bad, i);
     } else {
-        printf("fuzz: %d phím ngẫu nhiên, không lỗi\n", iterations);
+        printf("fuzz %s: %d phím ngẫu nhiên, không lỗi\n", vni ? "VNI" : "Telex", iterations);
     }
 }
 
@@ -185,7 +204,8 @@ int main(void)
 {
     SetConsoleOutputCP(CP_UTF8);
     test_cases();
-    fuzz(2000000);
+    fuzz(2000000, 0);
+    fuzz(2000000, 1);
     printf("%d/%d test đạt\n", total - failures, total);
     return failures ? 1 : 0;
 }
