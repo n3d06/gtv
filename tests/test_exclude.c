@@ -64,6 +64,17 @@ int main(void)
     expect("nạp lại: không còn b.exe", !exclude_has(L"b.exe"));
     expect("nạp lại thì đổi phiên bản", exclude_version() != v);
 
+    /* Cửa sổ danh sách lưu: ghi qua file .tmp rồi thay file cũ */
+    {
+        static const wchar_t *const names[] = {L"f.exe", L"g.exe"};
+        wchar_t tmpfile[MAX_PATH];
+        wsprintfW(tmpfile, L"%s.tmp", file);
+        expect("lưu đè file đã có", exclude_save(names, 2));
+        expect("lưu xong đọc lại được", exclude_count() == 2 && exclude_has(L"g.exe") && !exclude_has(L"e.exe"));
+        expect("không sót file .tmp", GetFileAttributesW(tmpfile) == INVALID_FILE_ATTRIBUTES);
+        expect("tự lưu không bị coi là file đổi", !exclude_reload_if_changed());
+    }
+
     DeleteFileW(file);
     RemoveDirectoryW(dir);
     RemoveDirectoryW(tmp);

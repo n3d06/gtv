@@ -99,6 +99,30 @@ static int run_cases(HWND wnd, HWND ctl, const wchar_t *name, int burst)
     return fails;
 }
 
+/* Gỡ hook như khi vào app loại trừ: phím phải đi thẳng. Các bài gõ chạy sau đó kiểm tra
+ * việc cài lại hook. */
+static int check_pause(HWND wnd, HWND ctl)
+{
+    static wchar_t got[64];
+    hook_pause(1);
+    pump_for(100);
+    if (GetForegroundWindow() != wnd) {
+        hook_pause(0);
+        log_w(L"SAI: mất focus, dừng để không gõ nhầm vào app khác");
+        return 100;
+    }
+    SetFocus(ctl);
+    SetWindowTextW(ctl, L"");
+    type_keys("vieetj", 0);
+    pump_for(300);
+    GetWindowTextW(ctl, got, 64);
+    hook_pause(0);
+    pump_for(100);
+    if (lstrcmpW(got, L"vieetj") == 0) return 0;
+    log_w(L"SAI  gỡ hook mà chữ vẫn bị đổi: \"%s\"", got);
+    return 1;
+}
+
 int selftest(void)
 {
     WNDCLASSW wc = {0};
@@ -124,6 +148,7 @@ int selftest(void)
         return 2;
     }
 
+    fails += check_pause(wnd, edit);
     fails += run_cases(wnd, edit, L"EDIT", 0);
     fails += run_cases(wnd, edit, L"EDIT", 1);
     if (rich) {

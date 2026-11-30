@@ -42,7 +42,7 @@ Source: "..\build\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"""; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"""; Tasks: autostart; Check: not HasAdminTask
 ; Gỡ cài đặt luôn xóa, kể cả khi bật tự khởi động từ menu khay sau này.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#AppName}"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\{#AppName}"; ValueType: none; Flags: uninsdeletekey
@@ -54,6 +54,17 @@ Type: filesandordirs; Name: "{userappdata}\{#AppName}"
 Filename: "{app}\{#AppExe}"; Description: "Chạy {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+{ Đang tự khởi động bằng task quyền admin: thêm khóa Run sẽ chạy thêm bản quyền thường.
+  Cờ có thể còn sót khi task đã bị xóa tay, nên hỏi lại Task Scheduler. }
+function HasAdminTask(): Boolean;
+var
+  rc: Integer;
+begin
+  Result := RegValueExists(HKCU, 'Software\{#AppName}', 'AdminTask') and
+    Exec(ExpandConstant('{sys}\schtasks.exe'), '/Query /TN {#AppName}', '', SW_HIDE, ewWaitUntilTerminated, rc) and
+    (rc = 0);
+end;
+
 function IsRunning(): Boolean;
 begin
   Result := FindWindowByClassName('GotiengvietTray') <> 0;

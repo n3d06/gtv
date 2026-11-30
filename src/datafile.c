@@ -67,10 +67,11 @@ int datafile_next_line(const wchar_t **s, const wchar_t **a, const wchar_t **b)
     return 0;
 }
 
-/* Ghi lại cả file: dòng chú thích đầu file rồi nội dung (UTF-16, đổi sang UTF-8). */
+/* Ghi lại cả file: dòng chú thích đầu file rồi nội dung (UTF-16, đổi sang UTF-8).
+ * Ghi ra file .tmp rồi mới thay file cũ: mất điện giữa chừng thì file cũ vẫn còn nguyên. */
 int datafile_write(DataFile *d, const char *header, const wchar_t *body, int len)
 {
-    wchar_t dir[MAX_PATH + 32];
+    wchar_t dir[MAX_PATH + 32], tmp[MAX_PATH + 40];
     HANDLE f, heap = GetProcessHeap();
     DWORD done;
     int n, ok = 0;
@@ -84,10 +85,15 @@ int datafile_write(DataFile *d, const char *header, const wchar_t *body, int len
     utf8 = (char *)HeapAlloc(heap, 0, (SIZE_T)n + 1);
     if (!utf8) return 0;
     WideCharToMultiByte(CP_UTF8, 0, body, len, utf8, n, 0, 0);
-    f = CreateFileW(d->path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+    lstrcpyW(tmp, d->path);
+    lstrcatW(tmp, L".tmp");
+    f = CreateFileW(tmp, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
     if (f != INVALID_HANDLE_VALUE) {
-        ok = WriteFile(f, header, (DWORD)lstrlenA(header), &done, 0) && WriteFile(f, utf8, (DWORD)n, &done, 0);
+        ok = WriteFile(f, header, (DWORD)lstrlenA(header), &done, 0) && WriteFile(f, utf8, (DWORD)n, &done, 0) &&
+             FlushFileBuffers(f);
         CloseHandle(f);
+        ok = ok && MoveFileExW(tmp, d->path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+        if (!ok) DeleteFileW(tmp);
     }
     HeapFree(heap, 0, utf8);
     datafile_changed(d); /* ghi nhận thời gian sửa mới, khỏi nạp lại lần nữa */

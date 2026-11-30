@@ -81,16 +81,12 @@ static void xml_escape(wchar_t *dst, const wchar_t *src, int cap)
     dst[n] = 0;
 }
 
-static void write_w(HANDLE f, const wchar_t *s)
-{
-    DWORD done;
-    WriteFile(f, s, (DWORD)lstrlenW(s) * sizeof(wchar_t), &done, 0);
-}
+static wchar_t g_xml[8192];
 
-static int write_task_xml(const wchar_t *file)
+/* Nội dung XML vào g_xml, trả số byte (0 nếu lỗi). */
+static DWORD build_task_xml(void)
 {
     static wchar_t path[MAX_PATH], raw[256], user[1024], cmd[5 * MAX_PATH];
-    HANDLE f;
     DWORD n;
 
     if (!exe_path(path)) return 0;
@@ -102,38 +98,54 @@ static int write_task_xml(const wchar_t *file)
     if (!n || n >= 128) return 0;
     xml_escape(user, raw, 1024);
 
-    f = CreateFileW(file, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, 0);
-    if (f == INVALID_HANDLE_VALUE) return 0;
-    write_w(f, L"\xFEFF<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
-               L"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
-               L"<RegistrationInfo><Description>Bộ gõ tiếng Việt gotiengviet (quyền admin)</Description></RegistrationInfo>\r\n"
-               L"<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>");
-    write_w(f, user);
-    write_w(f, L"</UserId></LogonTrigger></Triggers>\r\n<Principals><Principal id=\"Author\"><UserId>");
-    write_w(f, user);
-    write_w(f, L"</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel>"
-               L"</Principal></Principals>\r\n"
-               L"<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"
-               L"<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
-               L"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"
-               L"<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>\r\n"
-               L"<Actions Context=\"Author\"><Exec><Command>");
-    write_w(f, cmd);
-    write_w(f, L"</Command></Exec></Actions>\r\n</Task>\r\n");
-    CloseHandle(f);
-    return 1;
+    lstrcpyW(g_xml, L"\xFEFF<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n"
+                    L"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n"
+                    L"<RegistrationInfo><Description>Bộ gõ tiếng Việt gotiengviet (quyền admin)</Description></RegistrationInfo>\r\n"
+                    L"<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>");
+    lstrcatW(g_xml, user);
+    lstrcatW(g_xml, L"</UserId></LogonTrigger></Triggers>\r\n<Principals><Principal id=\"Author\"><UserId>");
+    lstrcatW(g_xml, user);
+    lstrcatW(g_xml, L"</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel>"
+                    L"</Principal></Principals>\r\n"
+                    L"<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"
+                    L"<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
+                    L"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"
+                    L"<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>\r\n"
+                    L"<Actions Context=\"Author\"><Exec><Command>");
+    lstrcatW(g_xml, cmd);
+    lstrcatW(g_xml, L"</Command></Exec></Actions>\r\n</Task>\r\n");
+    return (DWORD)lstrlenW(g_xml) * sizeof(wchar_t);
 }
 
+/*
+ * File nằm trong %TEMP%, chương trình quyền thường nào cũng ghi được, mà schtasks đọc nó
+ * với quyền admin. Nên ghi xong thì mở lại chỉ cho đọc (không ai sửa được nữa), đọc lại
+ * cho chắc nội dung vẫn là của mình, rồi mới chạy schtasks.
+ */
 static int task_create(void)
 {
     static wchar_t file[MAX_PATH + 32], args[MAX_PATH + 64];
+    static BYTE back[sizeof g_xml];
+    const BYTE *want = (const BYTE *)g_xml;
+    HANDLE f;
+    DWORD got = 0, i, bytes = build_task_xml(), n = GetTempPathW(MAX_PATH, file);
     int ok;
-    DWORD n = GetTempPathW(MAX_PATH, file);
-    if (!n || n >= MAX_PATH) return 0;
+    if (!bytes || !n || n >= MAX_PATH) return 0;
     lstrcatW(file, L"gotiengviet-task.xml");
-    if (!write_task_xml(file)) return 0;
-    wsprintfW(args, L"/Create /TN gotiengviet /F /XML \"%s\"", file);
-    ok = run_schtasks(args);
+
+    f = CreateFileW(file, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, 0);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    ok = WriteFile(f, g_xml, bytes, &got, 0) && got == bytes;
+    CloseHandle(f);
+
+    f = ok ? CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0) : INVALID_HANDLE_VALUE;
+    ok = f != INVALID_HANDLE_VALUE && ReadFile(f, back, sizeof back, &got, 0) && got == bytes;
+    for (i = 0; ok && i < bytes; i++) ok = back[i] == want[i];
+    if (ok) {
+        wsprintfW(args, L"/Create /TN gotiengviet /F /XML \"%s\"", file);
+        ok = run_schtasks(args);
+    }
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
     DeleteFileW(file);
     if (ok) task_mark(1);
     return ok;

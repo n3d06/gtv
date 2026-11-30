@@ -90,7 +90,27 @@ static void select_row(HWND lv, int i)
     ListView_EnsureVisible(lv, i, FALSE);
 }
 
-/* Ghi cả danh sách đang hiện ra file, rồi cập nhật số mục trên bảng điều khiển. */
+/* Danh sách đang có trong bộ nhớ (vừa nạp từ file) lên ListView. */
+static void load_rows(UiWin *u)
+{
+    wchar_t row[ROW_MAX];
+    HWND lv = list_of(u);
+    int i;
+    ListView_DeleteAllItems(lv);
+    if (is_macro(u)) {
+        for (i = 0; i < macro_count(); i++) {
+            const wchar_t *k, *v;
+            macro_get(i, &k, &v);
+            wsprintfW(row, L"%s - %s", k, v);
+            add_row(lv, row);
+        }
+    } else {
+        for (i = 0; i < exclude_count(); i++) add_row(lv, exclude_get(i));
+    }
+}
+
+/* Ghi cả danh sách đang hiện ra file, rồi cập nhật số mục trên bảng điều khiển. Ghi lỗi
+ * (file đang bị chương trình khác giữ...) thì báo và hiện lại đúng nội dung trong file. */
 static void save(UiWin *u)
 {
     static wchar_t keys[MACRO_MAX][MACRO_KEY_LEN + EXCLUDE_NAME_LEN], values[MACRO_MAX][MACRO_VALUE_MAX + 1];
@@ -105,8 +125,11 @@ static void save(UiWin *u)
         pv[n] = values[n];
         n++;
     }
-    if (is_macro(u)) macro_save(pk, pv, n);
-    else exclude_save(pk, n);
+    if (!(is_macro(u) ? macro_save(pk, pv, n) : exclude_save(pk, n))) {
+        load_rows(u);
+        MessageBoxW(u->w, L"Không lưu được file danh sách. File có thể đang được chương trình khác mở.",
+                    L"gotiengviet", MB_OK | MB_ICONWARNING);
+    }
     size_column(u);
     settings_refresh();
 }
@@ -221,26 +244,18 @@ static BOOL CALLBACK add_running_app(HWND w, LPARAM lp)
 
 static void fill(UiWin *u)
 {
-    wchar_t row[ROW_MAX];
     LVCOLUMNW col;
     HWND lv = list_of(u), hdr = ListView_GetHeader(lv);
-    int i;
     ListView_SetExtendedListViewStyle(lv, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     /* Không cho kéo đổi độ rộng cột: kéo hẹp thì phần trống trông như thêm một cột. */
     SetWindowLongW(hdr, GWL_STYLE, GetWindowLongW(hdr, GWL_STYLE) | HDS_NOSIZING);
     col.mask = LVCF_TEXT;
     col.pszText = is_macro(u) ? L"Chữ tắt - nội dung" : L"Tên file exe";
     ListView_InsertColumn(lv, 0, &col);
+    load_rows(u);
     if (is_macro(u)) {
-        for (i = 0; i < macro_count(); i++) {
-            const wchar_t *k, *v;
-            macro_get(i, &k, &v);
-            wsprintfW(row, L"%s - %s", k, v);
-            add_row(lv, row);
-        }
         SendMessageW(entry_of(u), EM_LIMITTEXT, ROW_MAX - 1, 0);
     } else {
-        for (i = 0; i < exclude_count(); i++) add_row(lv, exclude_get(i));
         SendMessageW(entry_of(u), CB_LIMITTEXT, EXCLUDE_NAME_LEN - 5, 0);
         EnumWindows(add_running_app, (LPARAM)u);
     }
