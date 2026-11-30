@@ -228,7 +228,15 @@ int engine_key(const KBDLLHOOKSTRUCT *k, DWORD mods, HWND fg)
     int sw;
 
     e.backspaces = e.len = 0;
-    track_mod_hotkey(vk, k->flags, mods);
+    if (fg != g_fg || exclude_version() != g_ex_version) {
+        g_fg = fg;
+        g_ex_version = exclude_version();
+        classify_fg(fg);
+        telex_reset(&g_tx);
+        g_combo = 0;
+    }
+    /* App loại trừ (thường là game): không gõ, không nhận phím tắt bật/tắt. */
+    if (!g_fg_excluded) track_mod_hotkey(vk, k->flags, mods);
 
     if (k->flags & LLKHF_UP) {
         if (vk == VK_CAPITAL) g_caps_down = 0;
@@ -236,7 +244,7 @@ int engine_key(const KBDLLHOOKSTRUCT *k, DWORD mods, HWND fg)
         return replay_if_pending(k);
     }
     if (vk < 256) g_swallowed[vk] = 0; /* lần nhả trước có thể đã bị mất */
-    if (is_key_hotkey(vk, mods)) {
+    if (!g_fg_excluded && is_key_hotkey(vk, mods)) {
         engine_toggle();
         if (HOTKEY_MODS(g_hotkey) & (HK_ALT | HK_WIN)) mask_alt_win();
         return swallow(vk);
@@ -247,12 +255,6 @@ int engine_key(const KBDLLHOOKSTRUCT *k, DWORD mods, HWND fg)
         return replay_if_pending(k);
     }
 
-    if (fg != g_fg || exclude_version() != g_ex_version) {
-        g_fg = fg;
-        g_ex_version = exclude_version();
-        classify_fg(fg);
-        telex_reset(&g_tx);
-    }
     if (g_mouse_reset) {
         g_mouse_reset = 0;
         telex_reset(&g_tx);

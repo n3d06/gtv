@@ -11,6 +11,7 @@
 #define TIMER_TRIM 2
 #define TIMER_FILES 3
 #define TIMER_UPDATE 4
+#define TIMER_ICON 5
 #define TRIM_PERIOD_MS (60 * 1000)
 #define UPDATE_FIRST_MS (30 * 1000)            /* chờ mạng sẵn sàng sau khi khởi động */
 #define UPDATE_PERIOD_MS (24 * 60 * 60 * 1000) /* rồi mỗi ngày một lần */
@@ -180,15 +181,18 @@ static void load_options(void)
     engine_set_options(v);
 }
 
-static void update_icon(DWORD msg)
+static BOOL update_icon(DWORD msg)
 {
     int on = engine_enabled();
     g_nid.hIcon = on ? g_icon_v : g_icon_e;
     wsprintfW(g_nid.szTip, L"gotiengviet%s: %s (%s để %s)", engine_is_elevated() ? L" (admin)" : L"",
               on ? L"Tiếng Việt" : L"Tiếng Anh", hotkey_name(), on ? L"tắt" : L"bật");
-    Shell_NotifyIconW(msg, &g_nid);
+    return Shell_NotifyIconW(msg, &g_nid);
 }
 
+/* Khởi động cùng Windows qua khóa Run thường chạy trước khi taskbar sẵn sàng nên NIM_ADD
+ * thất bại; thử lại tới khi được. NIM_ADD có thể báo lỗi vì quá giờ dù icon đã thêm,
+ * nên thử NIM_MODIFY trước. */
 static void add_icon(void)
 {
     g_nid.cbSize = sizeof g_nid;
@@ -196,7 +200,8 @@ static void add_icon(void)
     g_nid.uID = 1;
     g_nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
     g_nid.uCallbackMessage = WM_TRAY;
-    update_icon(NIM_ADD);
+    if (update_icon(NIM_MODIFY) || update_icon(NIM_ADD)) KillTimer(g_wnd, TIMER_ICON);
+    else SetTimer(g_wnd, TIMER_ICON, 2000, 0);
 }
 
 int tray_sound(void) { return g_sound; }
@@ -346,6 +351,10 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             if (exclude_reload_if_changed() | macro_reload_if_changed()) settings_refresh(); /* số mục trên nút */
             return 0;
         }
+        if (wp == TIMER_ICON) {
+            add_icon();
+            return 0;
+        }
         if (wp == TIMER_UPDATE) {
             SetTimer(w, TIMER_UPDATE, UPDATE_PERIOD_MS, 0);
             auto_check_update();
@@ -386,6 +395,8 @@ int tray_run(void)
     g_wnd = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"gotiengviet", WS_POPUP,
                             0, 0, 0, 0, 0, 0, wc.hInstance, 0);
     if (!g_wnd) return 0;
+    /* Bản admin vẫn nhận TaskbarCreated từ Explorer quyền thường. */
+    ChangeWindowMessageFilterEx(g_wnd, g_taskbar_created, MSGFLT_ALLOW, 0);
     engine_set_notify(g_wnd);
     add_icon();
     SetTimer(g_wnd, TIMER_TRIM_ONCE, 3000, 0);
