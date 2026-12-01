@@ -1,5 +1,2 @@
 build/
-*.obj
-*.exe
-*.pdb
-*.ilk
+target/

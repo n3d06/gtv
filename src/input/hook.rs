@@ -1,0 +1,227 @@
+//! Luồng hook bàn phím và chuột. Callback không làm I/O, chỉ hỏi engine rồi trả về.
+
+use std::cell::RefCell;
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::{Sender, channel};
+use std::thread;
+
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+use crate::data::{exclude, macros};
+use crate::input::emit::{self, Req};
+use crate::input::engine::{Engine, Host, Key, SETTINGS, Window};
+use crate::log::{self, KeyEvent};
+use crate::sys::process::{self, Process};
+
+const WM_HOOK_PAUSE: u32 = WM_APP + 4;
+
+/// Thanh địa chỉ, ô có gợi ý bôi đen.
+const PAD_APPS: [&str; 10] = [
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "vivaldi.exe",
+    "browser.exe",
+    "whale.exe",
+    "explorer.exe",
+    "excel.exe",
+];
+
+/// Cùng thứ tự với bit LSHIFT..RWIN của engine.
+const MOD_VKS: [u16; 8] = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
+
+static THREAD: AtomicU32 = AtomicU32::new(0);
+static SKIPPED_SELF: AtomicU32 = AtomicU32::new(0);
+
+struct System;
+
+impl Host for System {
+    fn caps_lock(&self) -> bool {
+        unsafe { GetKeyState(VK_CAPITAL as i32) & 1 != 0 }
+    }
+
+    fn pending(&self) -> bool {
+        emit::pending()
+    }
+
+    fn push(&mut self, r: Req) -> bool {
+        emit::push(r)
+    }
+
+    fn window(&self, w: HWND) -> Window {
+        if w.is_null() {
+            return Window::default();
+        }
+        let pid = process::window_pid(w);
+        if pid == process::current_pid() {
+            return Window::default();
+        }
+        let elevated = process::is_elevated();
+        let Some(p) = Process::open(pid) else {
+            return Window { blocked: !elevated, ..Window::default() };
+        };
+        let exe = p.exe_name().unwrap_or_default();
+        Window {
+            blocked: !elevated && p.elevated() != Some(false),
+            pad: PAD_APPS.iter().any(|a| a.eq_ignore_ascii_case(&exe)),
+            excluded: !exe.is_empty() && exclude::has(&exe),
+        }
+    }
+
+    fn exclude_version(&self) -> u32 {
+        exclude::version()
+    }
+
+    fn types_digit(&self, vk: u16, w: HWND) -> bool {
+        unsafe {
+            let hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, null_mut()));
+            MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, hkl) & 0x7FFF_FFFF == vk as u32
+        }
+    }
+
+    fn expand(&self, word: &str) -> Option<String> {
+        macros::lookup(word)
+    }
+}
+
+struct State {
+    engine: Engine<System>,
+    mods: u32,
+    keyboard: HHOOK,
+    mouse: HHOOK,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+fn mod_bit(vk: u16) -> u32 {
+    MOD_VKS.iter().position(|&m| m == vk).map_or(0, |i| 1 << i)
+}
+
+fn held_mods() -> u32 {
+    MOD_VKS
+        .iter()
+        .enumerate()
+        .filter(|&(_, &vk)| unsafe { GetAsyncKeyState(vk as i32) } < 0)
+        .fold(0, |m, (i, _)| m | 1 << i)
+}
+
+impl State {
+    fn on_key(&mut self, k: &KBDLLHOOKSTRUCT) -> bool {
+        let vk = k.vkCode as u16;
+        let up = k.flags & LLKHF_UP != 0;
+        let bit = mod_bit(vk);
+        // Hook có thể không thấy lúc nhả phím (Win+L, UAC), làm Ctrl/Alt/Win bị kẹt. Không đối
+        // chiếu khi đang chờ phát lại: trạng thái thật lúc đó chưa cập nhật.
+        if self.mods != 0 && bit == 0 && !up && !emit::pending() {
+            self.mods &= held_mods();
+        }
+        let key = Key { vk, scan: k.scanCode as u16, up, extended: k.flags & LLKHF_EXTENDED != 0 };
+        let eaten = self.engine.key(key, self.mods, unsafe { GetForegroundWindow() });
+        log::key(KeyEvent { vk: k.vkCode, scan: k.scanCode, flags: k.flags, mods: self.mods, eaten });
+        if up {
+            self.mods &= !bit;
+        } else {
+            self.mods |= bit;
+        }
+        eaten
+    }
+
+    /// Hook phải cài và gỡ trên chính luồng hook. Lúc gỡ, phím nhả không tới được hook nên
+    /// khi cài lại phải đọc lại phím bổ trợ đang giữ.
+    fn install(&mut self, on: bool) {
+        unsafe {
+            if on && self.keyboard.is_null() {
+                let module = GetModuleHandleW(std::ptr::null());
+                self.keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);
+                self.mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0);
+                self.mods = held_mods();
+                self.engine.resume();
+            } else if !on && !self.keyboard.is_null() {
+                UnhookWindowsHookEx(self.mouse);
+                UnhookWindowsHookEx(self.keyboard);
+                self.keyboard = null_mut();
+                self.mouse = null_mut();
+            }
+        }
+    }
+}
+
+extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        let k = unsafe { &*(lp as *const KBDLLHOOKSTRUCT) };
+        if k.dwExtraInfo == emit::MAGIC || k.dwExtraInfo == emit::MAGIC_END {
+            SKIPPED_SELF.fetch_add(1, Relaxed);
+            if k.dwExtraInfo == emit::MAGIC_END {
+                emit::passed();
+            }
+        } else if STATE.with_borrow_mut(|s| s.as_mut().is_some_and(|s| s.on_key(k))) {
+            return 1;
+        }
+    }
+    unsafe { CallNextHookEx(null_mut(), code, wp, lp) }
+}
+
+extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let click = matches!(wp as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN);
+    if code == HC_ACTION as i32 && click {
+        STATE.with_borrow_mut(|s| s.as_mut().map(|s| s.engine.mouse_click()));
+    }
+    unsafe { CallNextHookEx(null_mut(), code, wp, lp) }
+}
+
+fn run(ready: Sender<bool>) {
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        let mut msg: MSG = std::mem::zeroed();
+        PeekMessageW(&mut msg, null_mut(), WM_USER, WM_USER, PM_NOREMOVE); // tạo hàng đợi message
+        THREAD.store(GetCurrentThreadId(), Relaxed);
+    }
+    let mut state = State { engine: Engine::new(System, &SETTINGS), mods: 0, keyboard: null_mut(), mouse: null_mut() };
+    state.install(true);
+    let ok = !state.keyboard.is_null();
+    STATE.set(Some(state));
+    let _ = ready.send(ok);
+    if !ok {
+        return;
+    }
+    unsafe {
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+            if msg.hwnd.is_null() && msg.message == WM_HOOK_PAUSE {
+                STATE.with_borrow_mut(|s| s.as_mut().map(|s| s.install(msg.wParam == 0)));
+                continue;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+/// `false` nếu không cài được hook.
+pub fn start() -> bool {
+    let (tx, rx) = channel();
+    thread::Builder::new().stack_size(64 * 1024).spawn(move || run(tx)).is_ok() && rx.recv() == Ok(true)
+}
+
+/// `true`: gỡ hẳn hook (app loại trừ), `false`: cài lại.
+pub fn pause(on: bool) {
+    let tid = THREAD.load(Relaxed);
+    if tid != 0 {
+        unsafe { PostThreadMessageW(tid, WM_HOOK_PAUSE, on as usize, 0) };
+    }
+}
+
+pub fn skipped_self() -> u32 {
+    SKIPPED_SELF.load(Relaxed)
+}
