@@ -1,16 +1,14 @@
 //! Bảng điều khiển: các ô đổi là áp dụng và lưu ngay. Phần cửa sổ, DPI, sáng/tối nằm ở window.rs.
 //!
 //! Ô chọn và khung nhóm có theme vẽ chữ màu đen bất kể WM_CTLCOLOR*, nên tự vẽ: ô chọn qua
-//! NM_CUSTOMDRAW (vẫn dùng hình ô của theme), khung nhóm vẽ trong WM_PAINT.
+//! NM_CUSTOMDRAW, khung nhóm vẽ trong WM_PAINT.
 
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::SystemServices::{SS_CENTER, SS_CENTERIMAGE, SS_LEFT};
 use windows_sys::Win32::UI::Controls::*;
-use windows_sys::Win32::UI::HiDpi::OpenThemeDataForDpi;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
@@ -85,8 +83,7 @@ static CTLS: [Ctl; 22] = [
 /// Khung nhóm: tiêu đề, x, y, rộng, cao.
 const GROUPS: [(&str, [i32; 4]); 2] = [("Điều khiển", [12, 6, 354, 88]), ("Tùy chọn", [12, 100, 354, 150])];
 
-static WIN: Win = Win::new(&CTLS, (512, 304), Some(open_theme), Some(open_theme));
-static THEME: AtomicIsize = AtomicIsize::new(0);
+static WIN: Win = Win::new(&CTLS, (512, 304), None, None);
 
 fn set_check(id: i32, on: bool) {
     window::send(WIN.item(id), BM_SETCHECK, if on { BST_CHECKED } else { BST_UNCHECKED } as WPARAM, 0);
@@ -131,22 +128,6 @@ pub fn refresh() {
     refresh_update();
 }
 
-/// Theme ô chọn theo DPI và sáng/tối hiện tại; bản tối có thể không có, khi đó dùng bản thường.
-fn open_theme(u: &Win) {
-    let old = THEME.swap(0, Relaxed);
-    unsafe {
-        if old != 0 {
-            CloseThemeData(old);
-        }
-        let mut t =
-            if window::dark() { OpenThemeDataForDpi(u.hwnd(), w!("DarkMode_Explorer::Button"), u.dpi()) } else { 0 };
-        if t == 0 {
-            t = OpenThemeDataForDpi(u.hwnd(), w!("Button"), u.dpi());
-        }
-        THEME.store(t, Relaxed);
-    }
-}
-
 /// Khung nhóm bo góc, tiêu đề nằm đè lên cạnh trên như groupbox.
 fn paint(w: HWND) {
     let s = |v| WIN.scale(v);
@@ -184,49 +165,70 @@ fn paint(w: HWND) {
     }
 }
 
-/// Ô chọn/ô tròn: hình ô của theme + chữ theo bảng màu.
+/// Segoe Fluent Icons (Windows 11, ô bo góc), máy không có thì Segoe MDL2 Assets (Windows 10).
+fn icon_font(dc: HDC, px: i32) -> HFONT {
+    let make = |face| unsafe { CreateFontW(-px, 0, 0, 0, 0, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, 0, 0, face) };
+    let font = make(w!("Segoe Fluent Icons"));
+    let mut face = [0u16; 32];
+    let n = unsafe {
+        let old = SelectObject(dc, font);
+        let n = GetTextFaceW(dc, face.len() as i32, face.as_mut_ptr());
+        SelectObject(dc, old);
+        n
+    };
+    if String::from_utf16_lossy(&face[..(n.max(1) - 1) as usize]) == "Segoe Fluent Icons" {
+        return font;
+    }
+    unsafe { DeleteObject(font) };
+    make(w!("Segoe MDL2 Assets"))
+}
+
+/// Ô chọn/ô tròn vẽ bằng glyph của font biểu tượng, tô màu nhấn của Windows như Windows 11.
 fn draw_check(cd: &NMCUSTOMDRAW) -> LRESULT {
     if cd.dwDrawStage != CDDS_PREPAINT {
         return CDRF_DODEFAULT as LRESULT;
     }
     let h = cd.hdr.hwndFrom;
-    let theme = THEME.load(Relaxed);
     let kind = unsafe { GetWindowLongW(h, GWL_STYLE) } & BS_TYPEMASK;
     let radio = kind == BS_RADIOBUTTON || kind == BS_AUTORADIOBUTTON;
     let checked = window::send(h, BM_GETCHECK, 0, 0) == BST_CHECKED as LRESULT;
     let st = cd.uItemState;
-    let part = if radio { BP_RADIOBUTTON } else { BP_CHECKBOX };
-    let offset = if st & CDIS_DISABLED != 0 {
-        3
-    } else if st & CDIS_SELECTED != 0 {
-        2
-    } else if st & CDIS_HOT != 0 {
-        1
-    } else {
-        0
+    let disabled = st & CDIS_DISABLED != 0;
+    let (fill, mark) = match (disabled, window::dark()) {
+        (true, _) => (pal().dim, pal().bg),
+        (false, true) => (window::accent(), 0),
+        (false, false) => (window::accent(), 0xFFFFFF),
     };
-    let state = if checked { 5 } else { 1 } + offset;
+    let size = WIN.scale(13); // bằng ô chọn gốc của Windows ở 96 DPI
+    let tick = size * 3 / 4;
+    // Glyph tô kín nhỏ hơn glyph viền: vẽ cả viền cùng màu để ô đã chọn bằng ô trống.
+    let glyphs: &[(char, u32, i32)] = match (radio, checked) {
+        (false, false) => &[('\u{E739}', pal().dim, size)],
+        (false, true) => &[('\u{E739}', fill, size), ('\u{E73B}', fill, size), ('\u{E73E}', mark, tick)],
+        (true, false) => &[('\u{ECCA}', pal().dim, size)],
+        (true, true) => &[('\u{ECCA}', fill, size), ('\u{EA3B}', fill, size), ('\u{E915}', mark, size)],
+    };
     let rc = cd.rc;
     unsafe {
         FillRect(cd.hdc, &rc, window::bg_brush());
-        let mut sz = SIZE { cx: 0, cy: 0 };
-        if theme != 0 {
-            GetThemePartSize(theme, cd.hdc, part, state, null_mut(), TS_DRAW, &mut sz);
-        }
-        if sz.cx == 0 {
-            sz = SIZE { cx: WIN.scale(13), cy: WIN.scale(13) };
-        }
-        let top = rc.top + (rc.bottom - rc.top - sz.cy) / 2;
-        let bx = RECT { left: rc.left, top, right: rc.left + sz.cx, bottom: top + sz.cy };
-        if theme != 0 {
-            DrawThemeBackground(theme, cd.hdc, part, state, &bx, null_mut());
+        SetBkMode(cd.hdc, TRANSPARENT as i32);
+        let top = rc.top + (rc.bottom - rc.top - size) / 2;
+        let bx = RECT { left: rc.left, top, right: rc.left + size, bottom: top + size };
+        let of = SelectObject(cd.hdc, WIN.font());
+        for &(g, color, px) in glyphs {
+            let font = icon_font(cd.hdc, px);
+            SelectObject(cd.hdc, font);
+            let mut s = [g as u16];
+            let mut r = bx;
+            SetTextColor(cd.hdc, color);
+            DrawTextW(cd.hdc, s.as_mut_ptr(), 1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(cd.hdc, WIN.font());
+            DeleteObject(font);
         }
 
         let mut text = wide(&window::text_of(h));
         let len = text.len() as i32 - 1;
-        let of = SelectObject(cd.hdc, WIN.font());
-        SetBkMode(cd.hdc, TRANSPARENT as i32);
-        SetTextColor(cd.hdc, if st & CDIS_DISABLED != 0 { pal().dim } else { pal().text });
+        SetTextColor(cd.hdc, if disabled { pal().dim } else { pal().text });
         let mut tr = RECT { left: bx.right + WIN.scale(6), ..rc };
         DrawTextW(cd.hdc, text.as_mut_ptr(), len, &mut tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
         if st & CDIS_FOCUS != 0 && window::send(h, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0 {
@@ -295,13 +297,6 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_PAINT => {
             paint(w);
-            0
-        }
-        WM_DESTROY => {
-            let t = THEME.swap(0, Relaxed);
-            if t != 0 {
-                unsafe { CloseThemeData(t) };
-            }
             0
         }
         _ => unsafe { DefWindowProcW(w, msg, wp, lp) },

@@ -83,6 +83,19 @@ pub fn pal() -> &'static Palette {
     if dark() { &DARK } else { &LIGHT }
 }
 
+/// Màu nhấn của Windows, bản sáng trên nền tối và bản đậm trên nền sáng như ô chọn của Windows 11.
+pub fn accent() -> COLORREF {
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent");
+    match registry::get_binary::<32>(key, w!("AccentPalette")) {
+        Some(p) => {
+            let i = if dark() { 4 } else { 16 };
+            rgb(p[i], p[i + 1], p[i + 2])
+        }
+        None if dark() => rgb(76, 194, 255),
+        None => rgb(0, 95, 184),
+    }
+}
+
 pub fn bg_brush() -> HBRUSH {
     BG.get()
 }
