@@ -1,9 +1,9 @@
 Bộ gõ tiếng Việt cho Windows 10/11.
 
 **Mới**
-- **Viết lại bằng Rust.** Cách gõ, phím tắt, cài đặt, danh sách app loại trừ và gõ tắt giữ nguyên; cài đè lên bản cũ là dùng tiếp, không mất cài đặt.
-- Danh sách app loại trừ và gõ tắt không còn giới hạn số mục; nội dung gõ tắt dài bao nhiêu cũng được.
-- Chạy được ngay trên Windows mới cài, không cần thêm thư viện nào.
+- **Mở lại gotiengviet khi đang chạy ngầm thì hiện bảng điều khiển**, thay vì không có gì xảy ra. Lúc tự khởi động cùng Windows thì không bật bảng lên.
+- **Ô chọn theo màu nhấn của Windows** (Settings > Personalization > Colors), bo góc như Windows 11, nhạt đi khi rê chuột.
+- Exe có thông tin phiên bản: click phải > Properties > Details thấy tên và số phiên bản.
 
 **Cài**
 - `gotiengviet-{version}-setup.exe`: bản cài, không cần quyền admin.
