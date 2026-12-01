@@ -29,6 +29,7 @@ use windows_sys::core::{BOOL, w};
 use crate::data::{exclude, macros};
 use crate::input::{emit, hook};
 use crate::log::log;
+use crate::sys::autostart;
 use crate::ui::tray;
 
 static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
@@ -79,7 +80,7 @@ fn main() {
     log::init(logging);
     unsafe { SetConsoleCtrlHandler(Some(on_ctrl), 1) };
 
-    if !single_instance(!logging) {
+    if !single_instance(!logging && !has(autostart::AUTOSTART_ARG)) {
         log!("gotiengviet đang chạy rồi (xem icon dưới khay).");
         std::process::exit(4);
     }

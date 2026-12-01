@@ -21,6 +21,8 @@ use crate::sys::{process, wide};
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const NAME: PCWSTR = w!("gotiengviet");
 const ADMIN_TASK: PCWSTR = w!("AdminTask");
+/// Chạy theo lịch khởi động: thấy bản khác đang chạy thì lặng lẽ thoát, không mở bảng điều khiển.
+pub const AUTOSTART_ARG: &str = "--autostart";
 
 fn exe_path() -> Option<String> {
     std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())
@@ -39,7 +41,7 @@ fn run_key_exists() -> bool {
 
 fn run_key_set(on: bool) {
     match exe_path() {
-        Some(p) if on => registry::set_string(RUN_KEY, NAME, &format!("\"{p}\"")),
+        Some(p) if on => registry::set_string(RUN_KEY, NAME, &format!("\"{p}\" {AUTOSTART_ARG}")),
         _ => registry::delete(RUN_KEY, NAME),
     }
 }
@@ -110,7 +112,7 @@ fn task_xml() -> Option<Vec<u8>> {
          <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\
          <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\
          <ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>\r\n\
-         <Actions Context=\"Author\"><Exec><Command>{cmd}</Command></Exec></Actions>\r\n</Task>\r\n"
+         <Actions Context=\"Author\"><Exec><Command>{cmd}</Command><Arguments>{AUTOSTART_ARG}</Arguments></Exec></Actions>\r\n</Task>\r\n"
     );
     Some(xml.encode_utf16().flat_map(u16::to_le_bytes).collect())
 }
