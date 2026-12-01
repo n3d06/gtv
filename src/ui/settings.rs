@@ -165,6 +165,12 @@ fn paint(w: HWND) {
     }
 }
 
+/// Pha `a` về phía `b` theo `step` phần mười.
+fn mix(a: u32, b: u32, step: u32) -> u32 {
+    let ch = |s: u32| (((a >> s & 0xFF) * (10 - step) + (b >> s & 0xFF) * step) / 10) << s;
+    ch(0) | ch(8) | ch(16)
+}
+
 /// Segoe Fluent Icons (Windows 11, ô bo góc), máy không có thì Segoe MDL2 Assets (Windows 10).
 fn icon_font(dc: HDC, px: i32) -> HFONT {
     let make = |face| unsafe { CreateFontW(-px, 0, 0, 0, 0, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, 0, 0, face) };
@@ -194,18 +200,29 @@ fn draw_check(cd: &NMCUSTOMDRAW) -> LRESULT {
     let checked = window::send(h, BM_GETCHECK, 0, 0) == BST_CHECKED as LRESULT;
     let st = cd.uItemState;
     let disabled = st & CDIS_DISABLED != 0;
+    // Rê chuột thì nhạt bớt, bấm giữ thì nhạt thêm, như ô chọn của Windows 11.
+    let fade = if disabled {
+        0
+    } else if st & CDIS_SELECTED != 0 {
+        2
+    } else if st & CDIS_HOT != 0 {
+        1
+    } else {
+        0
+    };
     let (fill, mark) = match (disabled, window::dark()) {
         (true, _) => (pal().dim, pal().bg),
-        (false, true) => (window::accent(), 0),
-        (false, false) => (window::accent(), 0xFFFFFF),
+        (false, true) => (mix(window::accent(), pal().bg, fade), 0),
+        (false, false) => (mix(window::accent(), pal().bg, fade), 0xFFFFFF),
     };
+    let outline = mix(pal().dim, pal().text, fade);
     let size = WIN.scale(13); // bằng ô chọn gốc của Windows ở 96 DPI
     let tick = size * 3 / 4;
     // Glyph tô kín nhỏ hơn glyph viền: vẽ cả viền cùng màu để ô đã chọn bằng ô trống.
     let glyphs: &[(char, u32, i32)] = match (radio, checked) {
-        (false, false) => &[('\u{E739}', pal().dim, size)],
+        (false, false) => &[('\u{E739}', outline, size)],
         (false, true) => &[('\u{E739}', fill, size), ('\u{E73B}', fill, size), ('\u{E73E}', mark, tick)],
-        (true, false) => &[('\u{ECCA}', pal().dim, size)],
+        (true, false) => &[('\u{ECCA}', outline, size)],
         (true, true) => &[('\u{ECCA}', fill, size), ('\u{EA3B}', fill, size), ('\u{E915}', mark, size)],
     };
     let rc = cd.rc;
