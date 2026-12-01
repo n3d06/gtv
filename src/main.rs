@@ -39,8 +39,9 @@ extern "system" fn on_ctrl(_: u32) -> BOOL {
 }
 
 /// Hai bản cùng chạy sẽ thay chữ hai lần. Chờ tối đa 3 giây vì khi chuyển quyền, bản mới
-/// khởi động lúc bản cũ đang thoát.
-fn single_instance() -> bool {
+/// khởi động lúc bản cũ đang thoát. `open_panel`: bản đang chạy nhận mở bảng điều khiển
+/// thì bản này thoát luôn.
+fn single_instance(open_panel: bool) -> bool {
     for _ in 0..30 {
         let m = unsafe { CreateMutexW(std::ptr::null(), 0, w!("Local\\gotiengviet")) };
         if !m.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
@@ -48,6 +49,9 @@ fn single_instance() -> bool {
         }
         if !m.is_null() {
             unsafe { CloseHandle(m) };
+        }
+        if open_panel && tray::show_running() {
+            std::process::exit(0);
         }
         thread::sleep(Duration::from_millis(100));
     }
@@ -69,12 +73,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |a: &str| args.iter().any(|x| x == a);
     let test = has("--selftest");
+    let logging = test || has("--log");
 
     MAIN_THREAD.store(unsafe { GetCurrentThreadId() }, Relaxed);
-    log::init(test || has("--log"));
+    log::init(logging);
     unsafe { SetConsoleCtrlHandler(Some(on_ctrl), 1) };
 
-    if !single_instance() {
+    if !single_instance(!logging) {
         log!("gotiengviet đang chạy rồi (xem icon dưới khay).");
         std::process::exit(4);
     }

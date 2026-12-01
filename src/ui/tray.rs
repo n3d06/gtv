@@ -17,7 +17,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorking
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use windows_sys::core::{PCSTR, w};
+use windows_sys::core::{PCSTR, PCWSTR, w};
 
 use crate::data::{exclude, macros};
 use crate::input::engine::{self, OPT_AUTO_UPDATE, OPT_DEFAULT, SETTINGS, WM_GTV_STATE};
@@ -29,6 +29,9 @@ use crate::ui::settings;
 use crate::ui::window::{self, Slot};
 
 const WM_TRAY: u32 = WM_APP + 1;
+/// Bản chạy sau nhờ bản đang chạy mở bảng điều khiển.
+const WM_GTV_SHOW: u32 = WM_APP + 5;
+const CLASS: PCWSTR = w!("GotiengvietTray");
 const ID_TOGGLE: usize = 1;
 const ID_SETTINGS: usize = 2;
 const ID_EXIT: usize = 3;
@@ -47,6 +50,8 @@ static WND: Slot = Slot::new();
 static ICON_V: Slot = Slot::new();
 static ICON_E: Slot = Slot::new();
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+/// Đang chuyển quyền: bản mới phải chờ bản này thoát, không mở bảng điều khiển ở đây.
+static SWITCHING: AtomicBool = AtomicBool::new(false);
 static SOUND: AtomicBool = AtomicBool::new(true);
 /// Lần kiểm tra đang chạy là tự động, không phải bấm nút.
 static AUTO_CHECK: AtomicBool = AtomicBool::new(false);
@@ -268,6 +273,7 @@ pub fn set_options(opts: u32) {
 
 /// Chạy lại bản mới với quyền khác; thành công thì bản này thoát.
 pub fn switch_admin() {
+    SWITCHING.store(true, Relaxed);
     let ok = if process::is_elevated() {
         autostart::before_unelevate();
         autostart::relaunch_normal()
@@ -276,7 +282,21 @@ pub fn switch_admin() {
     };
     if ok {
         quit();
+    } else {
+        SWITCHING.store(false, Relaxed);
     }
+}
+
+/// Nhờ bản đang chạy mở bảng điều khiển; `false` nếu không có bản nào nhận.
+pub fn show_running() -> bool {
+    let w = unsafe { FindWindowW(CLASS, null()) };
+    let mut shown = 0;
+    !w.is_null()
+        && unsafe {
+            AllowSetForegroundWindow(ASFW_ANY);
+            SendMessageTimeoutW(w, WM_GTV_SHOW, 0, 0, SMTO_ABORTIFHUNG, 2000, &mut shown)
+        } != 0
+        && shown == 1
 }
 
 pub fn check_update() {
@@ -423,6 +443,10 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
                 trim();
             }
         },
+        WM_GTV_SHOW if !SWITCHING.load(Relaxed) => {
+            settings::show();
+            return 1;
+        }
         WM_DESTROY => unsafe {
             Shell_NotifyIconW(NIM_DELETE, &icon_data());
             PostQuitMessage(0);
@@ -441,16 +465,15 @@ pub fn run() -> bool {
     make_icons();
     unsafe {
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
-        let class = w!("GotiengvietTray");
         let inst = GetModuleHandleW(null());
-        let wc = WNDCLASSW { lpfnWndProc: Some(wnd_proc), hInstance: inst, lpszClassName: class, ..std::mem::zeroed() };
+        let wc = WNDCLASSW { lpfnWndProc: Some(wnd_proc), hInstance: inst, lpszClassName: CLASS, ..std::mem::zeroed() };
         if RegisterClassW(&wc) == 0 {
             return false;
         }
         // Cửa sổ ẩn thường, không phải message-only, để nhận được TaskbarCreated.
         let w = CreateWindowExW(
             WS_EX_TOOLWINDOW,
-            class,
+            CLASS,
             w!("gotiengviet"),
             WS_POPUP,
             0,
@@ -468,6 +491,7 @@ pub fn run() -> bool {
         WND.set(w);
         // Bản admin vẫn nhận TaskbarCreated từ Explorer quyền thường.
         ChangeWindowMessageFilterEx(w, TASKBAR_CREATED.load(Relaxed), MSGFLT_ALLOW, null_mut());
+        ChangeWindowMessageFilterEx(w, WM_GTV_SHOW, MSGFLT_ALLOW, null_mut());
         engine::set_notify(w);
         add_icon();
         SetTimer(w, TIMER_TRIM_ONCE, 3000, None);
