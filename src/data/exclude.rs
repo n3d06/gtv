@@ -1,7 +1,6 @@
 //! App loại trừ: %APPDATA%\gotiengviet\exclude.txt, mỗi dòng một tên exe.
 //! Luồng giao diện đọc/ghi file; luồng hook chỉ tra danh sách trong bộ nhớ.
 
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, RwLock};
 
 use crate::data::list_file::{self, ListFile};
@@ -11,7 +10,6 @@ const HEADER: &str = "# Danh sách app không gõ tiếng Việt: mỗi dòng m�
                       # Dòng bắt đầu bằng # là chú thích. Lưu file là bộ gõ tự cập nhật.\r\n";
 
 static APPS: RwLock<Vec<String>> = RwLock::new(Vec::new());
-static VERSION: AtomicU32 = AtomicU32::new(0);
 static FILE: Mutex<Option<ListFile>> = Mutex::new(None);
 
 /// Tên exe như bộ gõ so: bỏ ngoặc kép và đường dẫn, thiếu đuôi thì thêm ".exe".
@@ -27,7 +25,6 @@ pub fn normalize(text: &str) -> Option<String> {
 
 fn load(f: &ListFile) {
     *APPS.write().unwrap() = list_file::lines(&f.read()).filter_map(normalize).collect();
-    VERSION.fetch_add(1, Relaxed);
 }
 
 pub fn init() {
@@ -45,11 +42,6 @@ pub fn reload_if_changed() -> bool {
     }
     load(f);
     true
-}
-
-/// Đổi mỗi lần nạp lại, để engine xét lại cửa sổ đang gõ.
-pub fn version() -> u32 {
-    VERSION.load(Relaxed)
 }
 
 pub fn names() -> Vec<String> {

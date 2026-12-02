@@ -77,10 +77,6 @@ impl Host for System {
         }
     }
 
-    fn exclude_version(&self) -> u32 {
-        exclude::version()
-    }
-
     fn types_digit(&self, vk: u16, w: HWND) -> bool {
         unsafe {
             let hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, null_mut()));

@@ -132,7 +132,6 @@ pub trait Host {
     fn pending(&self) -> bool;
     fn push(&mut self, r: Req) -> bool;
     fn window(&self, w: HWND) -> Window;
-    fn exclude_version(&self) -> u32;
     /// Phím số hàng trên có ra đúng chữ số không (AZERTY ra é, è, à khi không giữ Shift).
     fn types_digit(&self, vk: u16, w: HWND) -> bool;
     fn expand(&self, word: &str) -> Option<String>;
@@ -152,7 +151,6 @@ pub struct Engine<H> {
     tx: Telex,
     fg: Option<HWND>,
     win: Window,
-    ex_version: u32,
     /// Đang giữ đúng tổ hợp phím tắt chỉ có phím bổ trợ, chưa có phím nào khác.
     combo: bool,
     caps: bool,
@@ -213,7 +211,6 @@ impl<H: Host> Engine<H> {
             tx: Telex::new(),
             fg: None,
             win: Window::default(),
-            ex_version: 0,
             combo: false,
             caps,
             caps_down: false,
@@ -307,10 +304,9 @@ impl<H: Host> Engine<H> {
 
     /// `true` nếu chặn phím.
     pub fn key(&mut self, k: Key, mods: u32, fg: HWND) -> bool {
-        let version = self.host.exclude_version();
-        if self.fg != Some(fg) || version != self.ex_version {
+        // Danh sách loại trừ đổi thì khay gỡ/cài lại hook, resume() xóa fg nên cũng xét lại.
+        if self.fg != Some(fg) {
             self.fg = Some(fg);
-            self.ex_version = version;
             self.win = self.host.window(fg);
             self.tx.reset();
             self.combo = false;
@@ -457,9 +453,6 @@ mod tests {
         }
         fn window(&self, _: HWND) -> Window {
             Window::default()
-        }
-        fn exclude_version(&self) -> u32 {
-            0
         }
         fn types_digit(&self, _: u16, _: HWND) -> bool {
             true
