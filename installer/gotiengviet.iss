@@ -1,4 +1,6 @@
-﻿; Bản cài gotiengviet: cài theo người dùng, không cần quyền admin.
+﻿; Bản cài gotiengviet: mặc định cài cho người dùng hiện tại, không cần quyền admin. Chọn cài cho
+; mọi người dùng thì vào Program Files (cần UAC): chỉ khi đó app mới tạo được task tự khởi
+; động quyền admin, vì exe không còn nằm ở thư mục quyền thường thay được.
 ; Build: build.bat (gọi ISCC nếu đã cài Inno Setup 6; GTV_VERSION đặt số phiên bản).
 
 #define AppName "gotiengviet"
@@ -15,10 +17,11 @@ AppVerName={#AppName} {#AppVersion}
 AppPublisher=n3d06
 AppPublisherURL=https://github.com/n3d06/gtv
 AppSupportURL=https://github.com/n3d06/gtv/issues
-DefaultDirName={localappdata}\Programs\{#AppName}
+DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=yes
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -39,7 +42,7 @@ Name: "autostart"; Description: "Khởi động cùng Windows"
 Source: "..\build\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"" --autostart"; Tasks: autostart; Check: not HasAdminTask

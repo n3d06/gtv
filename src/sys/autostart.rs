@@ -1,18 +1,24 @@
 //! Khởi động cùng Windows: quyền thường dùng khóa HKCU\...\Run; quyền admin dùng task
 //! "highest privileges" vì khóa Run không nâng quyền được. Task tạo từ XML để tắt các mặc
 //! định không hợp: không chạy khi dùng pin, tự dừng sau 3 ngày, ưu tiên thấp.
+//!
+//! Task chạy exe với quyền admin mà không hỏi UAC, nên chỉ tạo khi exe nằm trong Program Files:
+//! exe ở thư mục quyền thường ghi được thì chương trình nào cũng thay được nó để mượn quyền admin.
 
 use std::fs;
-use std::io::{Read, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
+use std::ptr::null_mut;
 
-use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+use windows_sys::Win32::Foundation::{CloseHandle, S_OK, WAIT_OBJECT_0};
+use windows_sys::Win32::Security::Authentication::Identity::{GetUserNameExW, NameSamCompatible};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
-use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows_sys::Win32::UI::Shell::{
+    FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    SHGetKnownFolderPath, ShellExecuteExW,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
-use windows_sys::core::{PCWSTR, w};
+use windows_sys::core::{GUID, PCWSTR, w};
 
 use crate::sys::registry::{self, APP_KEY};
 use crate::sys::{process, wide, windows_dir};
@@ -25,6 +31,37 @@ pub const AUTOSTART_ARG: &str = "--autostart";
 
 fn exe_path() -> Option<String> {
     std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())
+}
+
+fn known_folder(id: &GUID) -> Option<String> {
+    let mut p = null_mut();
+    let ok = unsafe { SHGetKnownFolderPath(id, 0, null_mut(), &mut p) } == S_OK;
+    let dir = ok.then(|| unsafe {
+        let n = (0..).take_while(|&i| *p.add(i) != 0).count();
+        String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
+    });
+    unsafe { CoTaskMemFree(p.cast()) }; // lỗi cũng phải giải phóng
+    dir
+}
+
+/// `exe` nằm trong một trong các thư mục `dirs` (không phân biệt hoa/thường, không có "..").
+fn inside(exe: &str, dirs: &[String]) -> bool {
+    let exe = exe.to_lowercase();
+    !exe.contains("..") && dirs.iter().any(|d| exe.starts_with(&(d.to_lowercase() + "\\")))
+}
+
+/// Đường dẫn exe nếu task admin được phép chạy nó.
+fn protected_exe() -> Option<String> {
+    let dirs: Vec<String> = [FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86].iter().filter_map(known_folder).collect();
+    exe_path().filter(|exe| inside(exe, &dirs))
+}
+
+/// "TENMAY\ten" lấy từ token, không qua biến môi trường USERNAME mà quyền thường sửa được.
+fn user_name() -> Option<String> {
+    let mut buf = [0u16; 512];
+    let mut n = buf.len() as u32;
+    unsafe { GetUserNameExW(NameSamCompatible, buf.as_mut_ptr(), &mut n) }
+        .then(|| String::from_utf16_lossy(&buf[..n as usize]))
 }
 
 fn run_key_exists() -> bool {
@@ -86,13 +123,9 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-fn task_xml() -> Option<Vec<u8>> {
-    let cmd = xml_escape(&exe_path()?);
-    let user = std::env::var("USERNAME").ok()?;
-    let user = xml_escape(&match std::env::var("USERDOMAIN") {
-        Ok(d) => format!("{d}\\{user}"),
-        Err(_) => user,
-    });
+fn task_xml(exe: &str) -> Option<Vec<u8>> {
+    let cmd = xml_escape(exe);
+    let user = xml_escape(&user_name()?);
     let xml = format!(
         "\u{feff}<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n\
          <Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n\
@@ -109,37 +142,19 @@ fn task_xml() -> Option<Vec<u8>> {
     Some(xml.encode_utf16().flat_map(u16::to_le_bytes).collect())
 }
 
-/// File nằm trong %TEMP%, chương trình quyền thường nào cũng ghi được, mà schtasks đọc nó
-/// với quyền admin. Nên ghi xong thì mở lại chỉ cho đọc (không ai sửa được nữa), đọc lại
-/// cho chắc nội dung vẫn là của mình, rồi mới chạy schtasks.
+/// `false` nếu exe không nằm trong Program Files. File XML ghi cạnh exe: thư mục đó chỉ admin
+/// ghi được, không như %TEMP% (quyền thường đổi được TEMP để trỏ lệnh ghi vào file hệ thống).
 fn task_create() -> bool {
-    let Some(xml) = task_xml() else { return false };
-    let file = std::env::temp_dir().join("gotiengviet-task.xml");
+    let Some(exe) = protected_exe() else { return false };
+    let Some(xml) = task_xml(&exe) else { return false };
+    let file = Path::new(&exe).with_file_name("gotiengviet-task.xml");
     let ok =
-        write_and_lock(&file, &xml, || schtasks(&format!("/Create /TN gotiengviet /F /XML \"{}\"", file.display())));
+        fs::write(&file, &xml).is_ok() && schtasks(&format!("/Create /TN gotiengviet /F /XML \"{}\"", file.display()));
     let _ = fs::remove_file(&file);
     if ok {
         task_mark(true);
     }
     ok
-}
-
-fn write_and_lock(file: &Path, data: &[u8], run: impl FnOnce() -> bool) -> bool {
-    let written = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .share_mode(0)
-        .open(file)
-        .and_then(|mut f| f.write_all(data));
-    if written.is_err() {
-        return false;
-    }
-    let Ok(mut f) = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(file) else {
-        return false;
-    };
-    let mut back = Vec::new();
-    f.read_to_end(&mut back).is_ok() && back == data && run()
 }
 
 fn task_delete() -> bool {
@@ -168,7 +183,12 @@ pub fn set(on: bool) {
 }
 
 pub fn on_start() {
-    if process::is_elevated() && run_key_exists() && task_create() {
+    if !process::is_elevated() {
+        return;
+    }
+    if protected_exe().is_none() {
+        before_unelevate(); // task tạo từ bản cũ cho exe ngoài Program Files: đổi về khóa Run
+    } else if run_key_exists() && task_create() {
         run_key_set(false);
     }
 }
@@ -187,4 +207,35 @@ pub fn relaunch_elevated() -> bool {
 pub fn relaunch_normal() -> bool {
     exe_path()
         .is_some_and(|p| shell(w!("open"), &windows_dir("explorer.exe"), &format!("\"{p}\""), SW_SHOWNORMAL, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_lookups() {
+        let pf = known_folder(&FOLDERID_ProgramFiles).unwrap();
+        assert!(pf.to_lowercase().ends_with("program files"), "{pf}");
+        assert!(user_name().is_some_and(|u| u.contains('\\')));
+        assert!(protected_exe().is_none(), "exe test nằm trong target, không phải Program Files");
+    }
+
+    #[test]
+    fn only_program_files() {
+        let dirs = [r"C:\Program Files".to_owned(), r"C:\Program Files (x86)".to_owned()];
+        let yes = [r"C:\Program Files\gotiengviet\gotiengviet.exe", r"c:\program files (x86)\g\a.exe"];
+        let no = [
+            r"C:\Users\a\AppData\Local\Programs\gotiengviet\gotiengviet.exe",
+            r"C:\Program Files Evil\a.exe",
+            r"C:\Program Files\..\Users\a\a.exe",
+            r"D:\Program Files\a.exe",
+        ];
+        for exe in yes {
+            assert!(inside(exe, &dirs), "{exe}");
+        }
+        for exe in no {
+            assert!(!inside(exe, &dirs), "{exe}");
+        }
+    }
 }
