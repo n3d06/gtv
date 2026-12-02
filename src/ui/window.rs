@@ -175,8 +175,6 @@ pub struct Win {
     pub size: (i32, i32),
     /// Sau khi xếp control (đổi DPI).
     pub on_layout: Option<fn(&Win)>,
-    /// Sau khi đổi sáng/tối.
-    pub on_theme: Option<fn(&Win)>,
     hwnd: Slot,
     focus: Slot,
     dpi: AtomicU32,
@@ -231,17 +229,11 @@ extern "system" fn theme_child(h: HWND, _: LPARAM) -> BOOL {
 }
 
 impl Win {
-    pub const fn new(
-        ctls: &'static [Ctl],
-        size: (i32, i32),
-        on_layout: Option<fn(&Win)>,
-        on_theme: Option<fn(&Win)>,
-    ) -> Self {
+    pub const fn new(ctls: &'static [Ctl], size: (i32, i32), on_layout: Option<fn(&Win)>) -> Self {
         Self {
             ctls,
             size,
             on_layout,
-            on_theme,
             hwnd: Slot::new(),
             focus: Slot::new(),
             dpi: AtomicU32::new(96),
@@ -302,11 +294,6 @@ impl Win {
         unsafe {
             DwmSetWindowAttribute(self.hwnd(), DWMWA_USE_IMMERSIVE_DARK_MODE as u32, (&raw const d).cast(), 4);
             EnumChildWindows(self.hwnd(), Some(theme_child), 0);
-        }
-        if let Some(f) = self.on_theme {
-            f(self);
-        }
-        unsafe {
             RedrawWindow(self.hwnd(), null(), null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME)
         };
     }
@@ -473,12 +460,6 @@ impl Win {
                 if is_color_change(lp) {
                     load_theme();
                     self.apply_theme();
-                }
-                Some(0)
-            }
-            WM_THEMECHANGED => {
-                if let Some(f) = self.on_theme {
-                    f(self);
                 }
                 Some(0)
             }

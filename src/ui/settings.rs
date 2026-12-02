@@ -83,7 +83,7 @@ static CTLS: [Ctl; 22] = [
 /// Khung nhóm: tiêu đề, x, y, rộng, cao.
 const GROUPS: [(&str, [i32; 4]); 2] = [("Điều khiển", [12, 6, 354, 88]), ("Tùy chọn", [12, 100, 354, 150])];
 
-static WIN: Win = Win::new(&CTLS, (512, 304), None, None);
+static WIN: Win = Win::new(&CTLS, (512, 304), None);
 
 fn set_check(id: i32, on: bool) {
     window::send(WIN.item(id), BM_SETCHECK, if on { BST_CHECKED } else { BST_UNCHECKED } as WPARAM, 0);

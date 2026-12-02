@@ -7,7 +7,8 @@ use crate::data::list_file::{self, ListFile};
 use crate::sys::file_name;
 
 const HEADER: &str = "# Danh sách app không gõ tiếng Việt: mỗi dòng một tên file exe, ví dụ code.exe\r\n\
-                      # Dòng bắt đầu bằng # là chú thích. Lưu file là bộ gõ tự cập nhật.\r\n";
+                      # Dòng bắt đầu bằng # là chú thích. Lưu file là bộ gõ tự cập nhật.\r\n\
+                      # Sửa trong bảng điều khiển sẽ ghi lại cả file, chú thích riêng sẽ mất.\r\n";
 
 static APPS: RwLock<Vec<String>> = RwLock::new(Vec::new());
 static FILE: Mutex<Option<ListFile>> = Mutex::new(None);

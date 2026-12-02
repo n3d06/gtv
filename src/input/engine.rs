@@ -223,6 +223,7 @@ impl<H: Host> Engine<H> {
     /// Click có thể dời con trỏ văn bản: bỏ từ đang gõ ở phím kế tiếp.
     pub fn mouse_click(&mut self) {
         self.mouse_reset = true;
+        self.combo = false; // Ctrl+Shift+click (chọn, kéo) không phải phím tắt
     }
 
     /// Hook vừa cài lại: bỏ từ đang gõ, xét lại cửa sổ, đọc lại Caps Lock.
@@ -408,6 +409,7 @@ mod tests {
         caps: bool,
         pending: bool,
         replays: usize,
+        win: Window,
     }
 
     impl Fake {
@@ -452,7 +454,7 @@ mod tests {
             true
         }
         fn window(&self, _: HWND) -> Window {
-            Window::default()
+            self.win
         }
         fn types_digit(&self, _: u16, _: HWND) -> bool {
             true
@@ -662,6 +664,25 @@ mod tests {
             t.tap(VK_LCONTROL);
         });
         assert!(!t.enabled(), "Shift rồi Ctrl cũng bật/tắt");
+        t.fresh().hold(VK_LCONTROL, |t| {
+            t.key(VK_LSHIFT, false);
+            t.0.mouse_click();
+            t.key(VK_LSHIFT, true);
+        });
+        assert!(!t.enabled(), "Ctrl+Shift+click không bật/tắt");
+    }
+
+    #[test]
+    fn excluded_and_blocked() {
+        let mut t = T::new();
+        t.0.host.win.excluded = true;
+        t.0.resume(); // như khi khay cài lại hook: xét lại cửa sổ
+        assert_eq!(t.fresh().typ("as").field(), "as", "app loại trừ: không gõ dấu");
+        t.ctrl_shift();
+        assert!(t.enabled(), "app loại trừ: phím tắt không bật/tắt");
+        t.0.host.win = Window { blocked: true, ..Window::default() };
+        t.0.resume();
+        assert_eq!(t.fresh().typ("as").field(), "as", "cửa sổ admin: không gõ dấu");
     }
 
     #[test]

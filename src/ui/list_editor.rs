@@ -62,8 +62,8 @@ static MACRO_CTLS: [Ctl; 6] = [
     ctl(Class::Button, "Đóng", PUSH, ID_CLOSE, [360, 364, 88, 30]),
 ];
 
-static EXCLUDE_WIN: Win = Win::new(&EXCLUDE_CTLS, (380, 362), Some(size_column), None);
-static MACRO_WIN: Win = Win::new(&MACRO_CTLS, (460, 406), Some(size_column), None);
+static EXCLUDE_WIN: Win = Win::new(&EXCLUDE_CTLS, (380, 362), Some(size_column));
+static MACRO_WIN: Win = Win::new(&MACRO_CTLS, (460, 406), Some(size_column));
 
 fn win(kind: Kind) -> &'static Win {
     match kind {
@@ -112,9 +112,14 @@ fn set_row(lv: HWND, i: usize, text: &str) {
 
 fn row(lv: HWND, i: usize) -> String {
     let mut buf = vec![0u16; 2048];
-    let it = lv_item(&mut buf);
-    let n = send(lv, LVM_GETITEMTEXTW, i, &raw const it as LPARAM) as usize;
-    String::from_utf16_lossy(&buf[..n])
+    loop {
+        let it = lv_item(&mut buf);
+        let n = send(lv, LVM_GETITEMTEXTW, i, &raw const it as LPARAM) as usize;
+        if n + 1 < buf.len() {
+            return String::from_utf16_lossy(&buf[..n]);
+        }
+        buf.resize(buf.len() * 2, 0); // đầy bộ đệm thì có thể bị cắt: đọc lại, nếu không lưu sẽ mất phần sau
+    }
 }
 
 fn rows(lv: HWND) -> Vec<String> {

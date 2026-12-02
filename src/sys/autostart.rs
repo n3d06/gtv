@@ -9,14 +9,13 @@ use std::path::Path;
 
 use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
-use windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 use windows_sys::core::{PCWSTR, w};
 
 use crate::sys::registry::{self, APP_KEY};
-use crate::sys::{process, wide};
+use crate::sys::{process, wide, windows_dir};
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const NAME: PCWSTR = w!("gotiengviet");
@@ -26,13 +25,6 @@ pub const AUTOSTART_ARG: &str = "--autostart";
 
 fn exe_path() -> Option<String> {
     std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned())
-}
-
-/// Thư mục Windows hỏi từ hệ thống, không qua biến môi trường: đường dẫn này chạy với quyền admin.
-fn windows_dir(file: &str) -> String {
-    let mut buf = [0u16; 260];
-    let n = unsafe { GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    String::from_utf16_lossy(&buf[..n.min(buf.len())]) + "\\" + file
 }
 
 fn run_key_exists() -> bool {

@@ -12,7 +12,6 @@ use windows_sys::Win32::System::Diagnostics::Debug::Beep;
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
-use windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::UI::Shell::*;
@@ -24,7 +23,7 @@ use crate::input::engine::{self, OPT_AUTO_UPDATE, OPT_DEFAULT, SETTINGS, WM_GTV_
 use crate::input::hook;
 use crate::sys::registry::{self, APP_KEY};
 use crate::sys::update::{self, State, WM_GTV_UPDATE};
-use crate::sys::{autostart, process, wide};
+use crate::sys::{autostart, process, wide, windows_dir};
 use crate::ui::settings;
 use crate::ui::window::{self, Slot};
 
@@ -232,19 +231,13 @@ fn play_toggle(on: bool) {
     if !sound() {
         return;
     }
-    let mut buf = [0u16; 260];
-    let n = unsafe { GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
-    if n > 0 && n < buf.len() {
-        let name = if on { "Speech On.wav" } else { "Speech Off.wav" };
-        let path = format!("{}\\Media\\{name}", String::from_utf16_lossy(&buf[..n]));
-        let p = wide(&path);
-        let played = std::path::Path::new(&path).exists()
-            && unsafe { PlaySoundW(p.as_ptr(), null_mut(), SND_FILENAME | SND_ASYNC | SND_NODEFAULT) } != 0;
-        if played {
-            return;
-        }
+    let path = windows_dir(if on { "Media\\Speech On.wav" } else { "Media\\Speech Off.wav" });
+    let p = wide(&path);
+    let played = std::path::Path::new(&path).exists()
+        && unsafe { PlaySoundW(p.as_ptr(), null_mut(), SND_FILENAME | SND_ASYNC | SND_NODEFAULT) } != 0;
+    if !played {
+        unsafe { Beep(if on { 1000 } else { 500 }, 70) };
     }
-    unsafe { Beep(if on { 1000 } else { 500 }, 70) };
 }
 
 fn load_settings() {
