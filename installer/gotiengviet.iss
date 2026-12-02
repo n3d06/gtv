@@ -1,7 +1,4 @@
-﻿; Bản cài gotiengviet: mặc định cài cho người dùng hiện tại, không cần quyền admin. Chọn cài cho
-; mọi người dùng thì vào Program Files (cần UAC): chỉ khi đó app mới tạo được task tự khởi
-; động quyền admin, vì exe không còn nằm ở thư mục quyền thường thay được.
-; Build: build.bat (gọi ISCC nếu đã cài Inno Setup 6; GTV_VERSION đặt số phiên bản).
+﻿; Mặc định cài cho người dùng hiện tại; cài cho mọi người dùng thì vào Program Files, khi đó app mới tạo được task admin.
 
 #define AppName "gotiengviet"
 #ifndef AppVersion
@@ -35,8 +32,12 @@ UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 CloseApplications=no
 
+[Languages]
+Name: "vi"; MessagesFile: "Vietnamese.isl"
+
 [Tasks]
-Name: "autostart"; Description: "Khởi động cùng Windows"
+; Cập nhật thì để app tự quản, không bật lại khi người dùng đã tắt trong bảng điều khiển.
+Name: "autostart"; Description: "Khởi động cùng Windows"; Check: IsNewInstall
 
 [Files]
 Source: "..\build\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -45,20 +46,30 @@ Source: "..\build\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"" --autostart"; Tasks: autostart; Check: not HasAdminTask
-; Gỡ cài đặt luôn xóa, kể cả khi bật tự khởi động từ menu khay sau này.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#AppName}"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\{#AppName}"; ValueType: none; Flags: uninsdeletekey
 
-[UninstallDelete]
-Type: filesandordirs; Name: "{userappdata}\{#AppName}"
-
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Chạy {#AppName}"; Flags: nowait postinstall skipifsilent
+; Cài bằng tài khoản admin khác thì HKCU là của admin: ghi bằng tài khoản gốc.
+Filename: "{sys}\reg.exe"; Parameters: "add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v {#AppName} /t REG_SZ /d ""\""{app}\{#AppExe}\"" --autostart"" /f"; Flags: runhidden runasoriginaluser; Tasks: autostart; Check: not HasAdminTask
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: WasRunning
+Filename: "{app}\{#AppExe}"; Description: "Chạy {#AppName}"; Flags: nowait postinstall skipifsilent; Check: not WasRunning
 
 [Code]
-{ Đang tự khởi động bằng task quyền admin: thêm khóa Run sẽ chạy thêm bản quyền thường.
-  Cờ có thể còn sót khi task đã bị xóa tay, nên hỏi lại Task Scheduler. }
+var
+  Running: Boolean;
+
+function IsNewInstall(): Boolean;
+begin
+  Result := WizardForm.PrevAppDir = '';
+end;
+
+function WasRunning(): Boolean;
+begin
+  Result := Running;
+end;
+
+{ Cờ có thể còn sót khi task đã bị xóa tay, nên hỏi lại Task Scheduler. }
 function HasAdminTask(): Boolean;
 var
   rc: Integer;
@@ -73,7 +84,6 @@ begin
   Result := FindWindowByClassName('GotiengvietTray') <> 0;
 end;
 
-{ Tắt bộ gõ đang chạy; bản chạy quyền admin thì cần UAC để tắt. }
 procedure StopApp();
 var
   rc: Integer;
@@ -87,6 +97,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  Running := IsRunning();
   StopApp();
   Result := '';
 end;
@@ -94,10 +105,17 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   rc: Integer;
+  data: String;
 begin
-  if CurUninstallStep <> usUninstall then Exit;
-  StopApp();
-  { Task tự khởi động của chế độ admin: chỉ xóa được bằng quyền admin. }
-  if RegValueExists(HKCU, 'Software\{#AppName}', 'AdminTask') then
-    ShellExec('runas', ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN {#AppName} /F', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  if CurUninstallStep = usUninstall then
+  begin
+    StopApp();
+    if RegValueExists(HKCU, 'Software\{#AppName}', 'AdminTask') then
+      ShellExec('runas', ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN {#AppName} /F', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  end;
+  data := ExpandConstant('{userappdata}\{#AppName}');
+  { Gỡ im lặng thì giữ lại: danh sách do người dùng tự nhập. }
+  if (CurUninstallStep = usPostUninstall) and DirExists(data) and
+    (SuppressibleMsgBox('Xóa cả danh sách gõ tắt và app loại trừ?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then
+    DelTree(data, True, True, True);
 end;
