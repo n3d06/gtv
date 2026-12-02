@@ -53,6 +53,8 @@ static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 /// Đang chuyển quyền: bản mới phải chờ bản này thoát, không mở bảng điều khiển ở đây.
 static SWITCHING: AtomicBool = AtomicBool::new(false);
 static SOUND: AtomicBool = AtomicBool::new(true);
+/// Cửa sổ trước là app loại trừ: icon hiện E dù đang bật.
+static EXCLUDED: AtomicBool = AtomicBool::new(false);
 /// Lần kiểm tra đang chạy là tự động, không phải bấm nút.
 static AUTO_CHECK: AtomicBool = AtomicBool::new(false);
 /// Bản mới đã báo, không báo lại.
@@ -194,15 +196,20 @@ fn icon_data() -> NOTIFYICONDATAW {
 
 fn update_icon(msg: NOTIFY_ICON_MESSAGE) -> bool {
     let on = SETTINGS.enabled();
+    let excluded = EXCLUDED.load(Relaxed);
     let mut n = icon_data();
-    n.hIcon = if on { ICON_V.get() } else { ICON_E.get() };
-    let tip = format!(
-        "gotiengviet{}: {} ({} để {})",
-        if process::is_elevated() { " (admin)" } else { "" },
-        if on { "Tiếng Việt" } else { "Tiếng Anh" },
-        SETTINGS.hotkey_name(),
-        if on { "tắt" } else { "bật" }
-    );
+    n.hIcon = if on && !excluded { ICON_V.get() } else { ICON_E.get() };
+    let admin = if process::is_elevated() { " (admin)" } else { "" };
+    let tip = if excluded {
+        format!("gotiengviet{admin}: Tiếng Anh (app loại trừ)")
+    } else {
+        format!(
+            "gotiengviet{admin}: {} ({} để {})",
+            if on { "Tiếng Việt" } else { "Tiếng Anh" },
+            SETTINGS.hotkey_name(),
+            if on { "tắt" } else { "bật" }
+        )
+    };
     copy_str(&mut n.szTip, &tip);
     unsafe { Shell_NotifyIconW(msg, &n) != 0 }
 }
@@ -313,7 +320,11 @@ pub fn quit() {
 /// Không đọc được tên exe (tiến trình được bảo vệ) thì giữ hook.
 fn check_foreground() {
     let exe = process::exe_of_window(unsafe { GetForegroundWindow() });
-    hook::pause(exe.is_some_and(|e| exclude::has(&e)));
+    let ex = exe.is_some_and(|e| exclude::has(&e));
+    hook::pause(ex);
+    if EXCLUDED.swap(ex, Relaxed) != ex {
+        update_icon(NIM_MODIFY);
+    }
 }
 
 extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
