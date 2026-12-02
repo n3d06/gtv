@@ -1,9 +1,6 @@
-//! Lõi gõ Telex và VNI, không phụ thuộc Windows.
-
 pub const MAX_CHARS: usize = 32;
 const MAX_GAP: u8 = 8;
 
-/// Thứ tự dấu: không, sắc, huyền, hỏi, ngã, nặng.
 const VOWELS: [&str; 12] = [
     "aáàảãạ",
     "ăắằẳẵặ",
@@ -24,7 +21,6 @@ const INITIALS: &[&str] = &[
     "r", "s", "t", "th", "tr", "v", "x",
 ];
 const FINALS: &[&str] = &["", "c", "ch", "m", "n", "ng", "nh", "p", "t"];
-/// Nguyên âm theo chữ gốc, bỏ qua mũ/móc (ie gồm cả iê, ua gồm cả ưa).
 const NUCLEI: &[&str] = &[
     "a", "e", "i", "o", "u", "y", "ai", "ao", "au", "ay", "eo", "eu", "ia", "ie", "iu", "oa", "oe", "oi", "ua", "ue",
     "ui", "uo", "uu", "uy", "ye", "ieu", "oai", "oay", "oeo", "uay", "uoi", "uou", "uya", "uye", "uyu", "yeu",
@@ -42,15 +38,12 @@ enum Mark {
 
 #[derive(Clone, Copy)]
 struct Ch {
-    /// Chữ gốc a..z, hoặc chữ số VNI giữ lại khi hủy dấu.
     c: u8,
     mark: Mark,
     up: bool,
-    /// ư sinh từ phím w đứng riêng.
     from_w: bool,
 }
 
-/// Xóa `backspaces` ký tự cuối rồi gõ `text`.
 #[derive(Debug, PartialEq)]
 pub struct Edit {
     pub backspaces: usize,
@@ -65,7 +58,6 @@ pub struct Telex {
     ch: Vec<Ch>,
     tone: usize,
     dead: bool,
-    /// Từ vừa kết thúc: xóa hết dấu cách phía sau thì sửa tiếp được.
     prev: Vec<Ch>,
     prev_tone: usize,
     gap: u8,
@@ -111,7 +103,6 @@ impl Telex {
         Self::default()
     }
 
-    /// Bỏ cả từ đang gõ và từ trước.
     pub fn reset(&mut self) {
         self.ch.clear();
         self.tone = 0;
@@ -119,12 +110,10 @@ impl Telex {
         self.gap = 0;
     }
 
-    /// Từ đang gõ, nếu có và chưa tràn.
     pub fn word(&self) -> Option<String> {
         (!self.dead && !self.ch.is_empty()).then(|| self.render().into_iter().collect())
     }
 
-    /// Kết thúc từ bằng một ký tự vừa chèn (dấu cách, dấu câu).
     pub fn break_word(&mut self) {
         if self.dead {
             self.reset();
@@ -141,7 +130,6 @@ impl Telex {
         self.tone = 0;
     }
 
-    /// Âm đầu, nguyên âm [ns, ne), âm cuối; `valid` nếu là âm tiết (đang gõ) hợp lệ.
     fn parse(&self) -> (usize, usize, bool) {
         let ch = &self.ch;
         let letters = |a: usize, b: usize| ch[a..b].iter().map(|x| x.c);
@@ -211,7 +199,6 @@ impl Telex {
         }
     }
 
-    /// Gõ lại đúng phím thì hủy và giữ phím đó như chữ thường (a66 → a6).
     fn toggle_mark(&mut self, i: usize, mark: Mark, c: u8, up: bool) -> bool {
         if self.ch[i].mark == mark {
             self.ch[i].mark = Mark::None;
@@ -222,7 +209,6 @@ impl Telex {
         true
     }
 
-    /// uo → ươ cùng lúc; gõ lần nữa thì hủy.
     fn horn_pair(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
         let Some(i) = (ns + 1..ne).find(|&i| self.ch[i - 1].c == b'u' && self.ch[i].c == b'o') else {
             return false;
@@ -237,7 +223,6 @@ impl Telex {
         true
     }
 
-    /// aa → â, ee → ê, oo → ô; gõ lần nữa thì hủy.
     fn circ(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
         // Thêm chữ này vào cuối vẫn là vần hợp lệ (oe + o → oeo) thì để là chữ thường.
         if ne == self.ch.len() && ne - ns < 3 && in_set(self.ch[ns..ne].iter().map(|x| x.c).chain([c]), NUCLEI) {
@@ -262,7 +247,6 @@ impl Telex {
         b"uoa".iter().find_map(|&c| (ns..ne).find(|&i| self.ch[i].c == c))
     }
 
-    /// aw → ă, ow → ơ, uw → ư, uow → ươ, w đứng riêng → ư; gõ lần nữa thì hủy.
     fn w(&mut self, ns: usize, ne: usize, up: bool) -> bool {
         if ne == ns {
             if !self.w_alone {
@@ -290,7 +274,6 @@ impl Telex {
         true
     }
 
-    /// VNI: 0 xóa dấu thanh, 6 mũ, 7 móc (uo7 → ươ), 8 trăng, 9 đ.
     fn vni_key(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
         match c {
             b'0' => self.clear_tone(),
@@ -315,7 +298,7 @@ impl Telex {
         }
     }
 
-    /// Như Unikey: d gõ ở đâu trong từ cũng đổi d đầu từ thành đ (did → đi).
+    /// Như Unikey: did → đi.
     fn stroke(&mut self, c: u8, up: bool) -> bool {
         self.ch.first().is_some_and(|x| x.c == b'd') && self.toggle_mark(0, Mark::Stroke, c, up)
     }
@@ -356,7 +339,6 @@ impl Telex {
         }
     }
 
-    /// `Some`: chặn phím gốc và thực hiện lệnh sửa. `None`: cho phím đi qua.
     pub fn key(&mut self, wc: char) -> Option<Edit> {
         let digit = wc.is_ascii_digit();
         let (c, up) = match wc {
@@ -369,7 +351,6 @@ impl Telex {
             }
         };
         let full = self.ch.len() >= MAX_CHARS - 1;
-        // Chữ số không làm dấu thì kết thúc từ, như khi gõ Telex.
         if digit && (self.dead || full) {
             self.break_word();
             return None;
@@ -404,7 +385,6 @@ impl Telex {
             return None;
         }
         if self.ch.is_empty() {
-            // Đang xóa dấu cách sau từ trước: xóa hết thì quay lại từ đó.
             if self.gap > 0 {
                 self.gap -= 1;
                 if self.gap == 0 {
@@ -416,7 +396,6 @@ impl Telex {
         }
 
         let old = self.render();
-        // Xóa chữ đang mang dấu thanh thì xóa luôn dấu.
         let (ns, ne, _) = self.parse();
         if self.tone > 0 && self.tone_pos(ns, ne) == Some(self.ch.len() - 1) {
             self.tone = 0;
@@ -438,7 +417,6 @@ impl Telex {
 mod tests {
     use super::*;
 
-    /// Ô văn bản mô phỏng: áp lệnh sửa của lõi; `false` nếu lõi xóa nhiều hơn ô đang có.
     fn type_key(t: &mut Telex, field: &mut Vec<char>, k: char) -> bool {
         let edit = if k == '<' { t.backspace() } else { t.key(k) };
         match edit {
@@ -481,7 +459,6 @@ mod tests {
     fn telex() {
         check(
             &[
-                // Biến đổi cơ bản
                 ("aa", "â"),
                 ("aw", "ă"),
                 ("ow", "ơ"),
@@ -499,7 +476,6 @@ mod tests {
                 ("asf", "à"),
                 ("z", "z"),
                 ("az", "az"),
-                // Gõ lặp để hủy
                 ("ass", "as"),
                 ("aff", "af"),
                 ("aaa", "aa"),
@@ -510,7 +486,6 @@ mod tests {
                 ("uww", "uw"),
                 ("asss", "ass"),
                 ("awa", "â"),
-                // Đặt dấu
                 ("quoocs", "quốc"),
                 ("tieengs", "tiếng"),
                 ("tuooir", "tuổi"),
@@ -568,7 +543,6 @@ mod tests {
                 ("khuaay", "khuây"),
                 ("quaay", "quây"),
                 ("tuaan", "tuân"),
-                // Gõ dấu ở cuối hoặc giữa từ
                 ("tiengse", "tiếng"),
                 ("tieesng", "tiếng"),
                 ("tana", "tân"),
@@ -582,7 +556,6 @@ mod tests {
                 ("DID", "ĐI"),
                 ("didd", "did"),
                 ("dids", "đí"),
-                // Chữ hoa
                 ("VIEETJ", "VIỆT"),
                 ("Vieetj", "Việt"),
                 ("DDaay", "Đây"),
@@ -591,17 +564,14 @@ mod tests {
                 ("Aa", "Â"),
                 ("NGUOWIF", "NGƯỜI"),
                 ("W", "W"),
-                // Kết thúc từ
                 ("as as", "á á"),
                 ("Vieetj Nam", "Việt Nam"),
                 ("tieengs Vieetj.", "tiếng Việt."),
                 ("a1s", "a1s"),
-                // Tiếng Anh: không biến đổi khi từ không còn hợp lệ
                 ("fix", "fix"),
                 ("jazz", "jazz"),
                 ("class", "class"),
                 ("print", "print"),
-                // Backspace
                 ("tieengs<", "tiến"),
                 ("as<", ""),
                 ("tas<a", "ta"),
@@ -617,7 +587,6 @@ mod tests {
                 ("hoaf<", "ho"),
                 ("tieengs<<<<", "t"),
                 ("ab<<<<", ""),
-                // Xóa dấu cách để quay lại sửa từ trước
                 ("bawts <f", "bằt"),
                 ("vieet <j", "việt"),
                 ("as  <<s", "as"),
@@ -696,7 +665,6 @@ mod tests {
         );
     }
 
-    /// Phím ngẫu nhiên: lõi không bao giờ xóa quá ô, và ô luôn kết thúc bằng từ lõi đang giữ.
     fn fuzz(vni: bool) {
         let keys: Vec<char> =
             if vni { "aeiouydqgnhtcmpAEOUD0123456789<<< ." } else { "aeiouydwsfrxjzqgnhtcmpAEOUWDS<<< .1" }

@@ -1,6 +1,3 @@
-//! App loại trừ: %APPDATA%\gotiengviet\exclude.txt, mỗi dòng một tên exe.
-//! Luồng giao diện đọc/ghi file; luồng hook chỉ tra danh sách trong bộ nhớ.
-
 use std::sync::{Mutex, RwLock};
 
 use crate::data::list_file::{self, ListFile};
@@ -13,8 +10,6 @@ const HEADER: &str = "# Danh sách app không gõ tiếng Việt: mỗi dòng m�
 static APPS: RwLock<Vec<String>> = RwLock::new(Vec::new());
 static FILE: Mutex<Option<ListFile>> = Mutex::new(None);
 
-/// Tên exe như bộ gõ so: bỏ ngoặc kép và đường dẫn, thiếu đuôi thì thêm ".exe".
-/// `None` nếu không còn gì.
 pub fn normalize(text: &str) -> Option<String> {
     let name = file_name(text.trim_matches([' ', '\t', '"']));
     if name.is_empty() {
@@ -34,7 +29,6 @@ pub fn init() {
     *FILE.lock().unwrap() = Some(f);
 }
 
-/// `true` nếu file đã đổi và vừa nạp lại.
 pub fn reload_if_changed() -> bool {
     let mut file = FILE.lock().unwrap();
     let Some(f) = file.as_mut() else { return false };
@@ -58,7 +52,6 @@ pub fn has(exe: &str) -> bool {
     APPS.read().unwrap().iter().any(|a| a.to_lowercase() == exe)
 }
 
-/// Ghi file rồi nạp lại.
 pub fn save(names: &[String]) -> bool {
     let body: String = names.iter().map(|n| format!("{n}\r\n")).collect();
     let mut file = FILE.lock().unwrap();

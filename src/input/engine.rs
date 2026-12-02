@@ -1,9 +1,3 @@
-//! Quyết định chặn hay cho phím đi qua, chạy ngay trong callback hook: muốn thay chữ thì
-//! phím gốc phải bị chặn trước khi tới app.
-//!
-//! Khi còn lần phát chưa đi qua hook, mọi sự kiện khác (kể cả nhả phím, Shift, Ctrl) được
-//! phát lại phía sau qua cùng hàng đợi để app nhận đúng thứ tự.
-
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::Relaxed};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -28,7 +22,6 @@ const CTRL: u32 = LCTRL | RCTRL;
 const ALT: u32 = LALT | RALT;
 const WIN: u32 = LWIN | RWIN;
 
-/// Phím tắt gói trong một số: (phím bổ trợ << 16) | vk; vk = 0 là chỉ phím bổ trợ.
 pub const HK_CTRL: u32 = 1;
 pub const HK_SHIFT: u32 = 2;
 pub const HK_ALT: u32 = 4;
@@ -42,7 +35,6 @@ pub const HOTKEY_DEFAULT: u32 = hotkey(HK_CTRL | HK_SHIFT, 0);
 pub const HOTKEY_PRESETS: [(u32, &str); 3] =
     [(HOTKEY_DEFAULT, "Ctrl+Shift"), (hotkey(HK_ALT, b'Z' as u16), "Alt+Z"), (hotkey(HK_CTRL, VK_SPACE), "Ctrl+Space")];
 
-/// Phím tắt chỉ có phím bổ trợ cần từ 2 phím; có phím thường thì cần Ctrl, Alt hoặc Win.
 pub fn hotkey_valid(hk: u32) -> bool {
     let mods = hk >> 16;
     if mods & !(HK_CTRL | HK_SHIFT | HK_ALT | HK_WIN) != 0 {
@@ -59,7 +51,6 @@ pub const OPT_VNI: u32 = 16;
 pub const OPT_ALL: u32 = OPT_OLD_STYLE | OPT_W_ALONE | OPT_MACRO | OPT_AUTO_UPDATE | OPT_VNI;
 pub const OPT_DEFAULT: u32 = OPT_MACRO | OPT_AUTO_UPDATE;
 
-/// Cài đặt luồng giao diện đặt, luồng hook đọc ở phím kế tiếp.
 pub struct Settings {
     enabled: AtomicBool,
     hotkey: AtomicU32,
@@ -69,7 +60,6 @@ pub struct Settings {
 pub static SETTINGS: Settings = Settings::new();
 static NOTIFY: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 
-/// Cửa sổ nhận `WM_GTV_STATE` khi bật/tắt.
 pub fn set_notify(w: HWND) {
     NOTIFY.store(w, Relaxed);
 }
@@ -115,18 +105,15 @@ impl Settings {
     }
 }
 
-/// Cửa sổ đang nhận phím.
 #[derive(Clone, Copy, Default)]
 pub struct Window {
     /// Quyền thường không gửi được phím vào cửa sổ quyền admin (UIPI).
     pub blocked: bool,
     /// Thanh địa chỉ, ô có gợi ý bôi đen: Backspace đầu chỉ xóa phần bôi đen.
     pub pad: bool,
-    /// App loại trừ (thường là game): không gõ, không nhận phím tắt bật/tắt.
     pub excluded: bool,
 }
 
-/// Những gì engine cần từ hệ thống; test thay bằng bản giả.
 pub trait Host {
     fn caps_lock(&self) -> bool;
     fn pending(&self) -> bool;
@@ -151,13 +138,11 @@ pub struct Engine<H> {
     tx: Telex,
     fg: Option<HWND>,
     win: Window,
-    /// Đang giữ đúng tổ hợp phím tắt chỉ có phím bổ trợ, chưa có phím nào khác.
     combo: bool,
     caps: bool,
     caps_down: bool,
     was_enabled: bool,
     mouse_reset: bool,
-    /// Chặn lúc nhấn thì chặn luôn lúc nhả.
     swallowed: [bool; 256],
 }
 
@@ -184,7 +169,6 @@ fn is_modifier(vk: u16) -> bool {
         || (VK_VOLUME_MUTE..=VK_LAUNCH_APP2).contains(&vk)
 }
 
-/// Phím chèn đúng một ký tự, Backspace một lần là xóa được.
 fn inserts_one_char(vk: u16) -> bool {
     vk == VK_SPACE
         || vk == VK_OEM_102
@@ -197,7 +181,6 @@ fn is_punct(vk: u16) -> bool {
     (VK_OEM_1..=VK_OEM_3).contains(&vk) || (VK_OEM_4..=VK_OEM_8).contains(&vk)
 }
 
-/// Phím kết thúc chữ tắt: dấu cách, dấu câu, Enter, Tab (không tính chữ số).
 fn ends_macro(vk: u16) -> bool {
     matches!(vk, VK_SPACE | VK_RETURN | VK_TAB | VK_OEM_102) || is_punct(vk)
 }
@@ -220,13 +203,11 @@ impl<H: Host> Engine<H> {
         }
     }
 
-    /// Click có thể dời con trỏ văn bản: bỏ từ đang gõ ở phím kế tiếp.
     pub fn mouse_click(&mut self) {
         self.mouse_reset = true;
         self.combo = false; // Ctrl+Shift+click (chọn, kéo) không phải phím tắt
     }
 
-    /// Hook vừa cài lại: bỏ từ đang gõ, xét lại cửa sổ, đọc lại Caps Lock.
     pub fn resume(&mut self) {
         self.caps = self.host.caps_lock();
         self.caps_down = false;
@@ -247,7 +228,6 @@ impl<H: Host> Engine<H> {
         self.mouse_reset = true;
     }
 
-    /// Phím tắt chỉ có phím bổ trợ: nhấn đủ rồi nhả, không kèm phím nào khác.
     fn track_mod_hotkey(&mut self, k: Key, mods: u32) {
         let hk = self.s.hotkey();
         if hk & 0xFFFF != 0 {
@@ -276,15 +256,13 @@ impl<H: Host> Engine<H> {
         self.host.pending() && !self.win.blocked && self.host.push(Req { key: Some(Self::key_in(k)), ..Req::default() })
     }
 
-    /// Chặn phím thường của tổ hợp thì app thấy Alt/Win nhấn rồi nhả trơn và mở thanh menu
-    /// hoặc Start; chèn một phím ảo để tránh.
+    /// Chặn phím thường của tổ hợp Alt/Win thì app mở thanh menu hoặc Start: chèn phím ảo.
     fn mask_alt_win(&mut self) {
         for flags in [0, KEYEVENTF_KEYUP] {
             self.host.push(Req { key: Some(KeyIn { vk: 0xE8, scan: 0, flags }), ..Req::default() });
         }
     }
 
-    /// Từ vừa gõ là chữ tắt: xóa nó, gửi nội dung rồi phát lại phím kết thúc.
     fn expand_macro(&mut self, k: Key) -> bool {
         if self.s.options() & OPT_MACRO == 0 || !ends_macro(k.vk) {
             return false;
@@ -303,9 +281,7 @@ impl<H: Host> Engine<H> {
         true
     }
 
-    /// `true` nếu chặn phím.
     pub fn key(&mut self, k: Key, mods: u32, fg: HWND) -> bool {
-        // Danh sách loại trừ đổi thì khay gỡ/cài lại hook, resume() xóa fg nên cũng xét lại.
         if self.fg != Some(fg) {
             self.fg = Some(fg);
             self.win = self.host.window(fg);
@@ -365,15 +341,14 @@ impl<H: Host> Engine<H> {
         } else if vk == VK_BACK {
             self.tx.backspace()
         } else if (VK_A..=VK_Z).contains(&vk) {
-            // Caps Lock có thể đổi mà hook không thấy (màn hình khóa, Shift tắt Caps, app khác
-            // chặn): đọc lại trạng thái thật, trừ khi còn phím chờ phát lại.
+            // Caps Lock có thể đổi mà hook không thấy: đọc lại, trừ khi còn phím chờ phát lại.
             if !self.host.pending() {
                 self.caps = self.host.caps_lock();
             }
             let c = vk as u8 as char;
             self.tx.key(if shift ^ self.caps { c } else { c.to_ascii_lowercase() })
         } else if self.tx.vni && (VK_0..=VK_9).contains(&vk) && !shift && self.host.types_digit(vk, fg) {
-            self.tx.key(vk as u8 as char) // số hàng trên; Shift+số là ký hiệu
+            self.tx.key(vk as u8 as char)
         } else if self.expand_macro(k) {
             return true;
         } else if inserts_one_char(vk) {
@@ -400,8 +375,6 @@ impl<H: Host> Engine<H> {
 mod tests {
     use super::*;
 
-    /// Ô văn bản và "hệ thống" mô phỏng: lệnh phát áp thẳng lên ô, phím engine cho đi qua
-    /// thì app tự gõ ra chữ.
     #[derive(Default)]
     struct Fake {
         field: Vec<char>,
@@ -489,7 +462,6 @@ mod tests {
             self
         }
 
-        /// Một sự kiện phím; `true` nếu engine chặn.
         fn key(&mut self, vk: u16, up: bool) -> bool {
             let mods = self.0.host.mods;
             let eat = self.0.key(Key { vk, up, ..Key::default() }, mods, std::ptr::null_mut());
@@ -518,7 +490,6 @@ mod tests {
             self
         }
 
-        /// '<' Backspace, chữ hoa thì giữ Shift.
         fn typ(&mut self, s: &str) -> &mut Self {
             for c in s.bytes() {
                 match c {
@@ -535,7 +506,6 @@ mod tests {
             self
         }
 
-        /// Ca mới: Esc kết thúc từ đang gõ, xóa ô.
         fn fresh(&mut self) -> &mut Self {
             self.tap(VK_ESCAPE);
             self.0.host.field.clear();
@@ -621,7 +591,7 @@ mod tests {
         let mut t = T::new();
         assert_eq!(t.fresh().tap(VK_CAPITAL).typ("vieetj").tap(VK_CAPITAL).field(), "VIỆT");
         assert_eq!(t.fresh().tap(VK_CAPITAL).typ("Vieetj").tap(VK_CAPITAL).field(), "vIỆT");
-        t.fresh().0.host.caps = true; // Caps đổi mà hook không thấy
+        t.fresh().0.host.caps = true;
         t.typ("vieetj").0.host.caps = false;
         assert_eq!(t.field(), "VIỆT");
         t.fresh().tap(VK_CAPITAL).0.host.caps = false;
@@ -676,7 +646,7 @@ mod tests {
     fn excluded_and_blocked() {
         let mut t = T::new();
         t.0.host.win.excluded = true;
-        t.0.resume(); // như khi khay cài lại hook: xét lại cửa sổ
+        t.0.resume();
         assert_eq!(t.fresh().typ("as").field(), "as", "app loại trừ: không gõ dấu");
         t.ctrl_shift();
         assert!(t.enabled(), "app loại trừ: phím tắt không bật/tắt");

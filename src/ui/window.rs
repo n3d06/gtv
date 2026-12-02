@@ -1,10 +1,3 @@
-//! Phần dùng chung của các cửa sổ (bảng điều khiển, danh sách loại trừ, gõ tắt): tạo control
-//! theo bảng, bố cục theo 96 DPI rồi nhân theo DPI màn hình, icon nón lá, màu sáng/tối theo
-//! chế độ app của Windows. Tất cả chạy trên luồng giao diện.
-//!
-//! Tối: thanh tiêu đề qua DWM; nút, danh sách dùng theme DarkMode_Explorer; ô nhập và hộp
-//! chọn dùng DarkMode_CFD; chữ và nền còn lại đặt qua WM_CTLCOLOR*.
-
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::Relaxed};
@@ -32,7 +25,6 @@ pub struct Palette {
     pub text: COLORREF,
     pub dim: COLORREF,
     pub border: COLORREF,
-    /// Nền ô nhập và danh sách.
     pub field: COLORREF,
 }
 
@@ -40,7 +32,6 @@ const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     r as u32 | (g as u32) << 8 | (b as u32) << 16
 }
 
-/// Theo màu hộp thoại của Windows 11.
 const LIGHT: Palette = Palette {
     bg: rgb(243, 243, 243),
     text: rgb(0, 0, 0),
@@ -56,7 +47,6 @@ const DARK: Palette = Palette {
     field: rgb(45, 45, 45),
 };
 
-/// Handle Win32 trong biến tĩnh.
 pub struct Slot(AtomicPtr<c_void>);
 
 impl Slot {
@@ -83,7 +73,6 @@ pub fn pal() -> &'static Palette {
     if dark() { &DARK } else { &LIGHT }
 }
 
-/// Màu nhấn của Windows, bản sáng trên nền tối và bản đậm trên nền sáng như ô chọn của Windows 11.
 pub fn accent() -> COLORREF {
     let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent");
     match registry::get_binary::<32>(key, w!("AccentPalette")) {
@@ -160,7 +149,6 @@ impl Class {
     }
 }
 
-/// Control theo tọa độ 96 DPI.
 pub struct Ctl {
     pub class: Class,
     pub text: &'static str,
@@ -171,9 +159,7 @@ pub struct Ctl {
 
 pub struct Win {
     pub ctls: &'static [Ctl],
-    /// Cỡ vùng trong theo 96 DPI.
     pub size: (i32, i32),
-    /// Sau khi xếp control (đổi DPI).
     pub on_layout: Option<fn(&Win)>,
     hwnd: Slot,
     focus: Slot,
@@ -184,8 +170,7 @@ pub struct Win {
     icon_small: Slot,
 }
 
-/// Tiêu đề cột của danh sách vẽ chữ màu theme (xám đậm trên nền tối): đổi màu chữ qua custom
-/// draw. Thông báo của tiêu đề đi tới danh sách chứ không tới cửa sổ, nên phải subclass danh sách.
+/// Thông báo của tiêu đề cột đi tới danh sách chứ không tới cửa sổ, nên subclass danh sách.
 extern "system" fn list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     if msg == WM_NOTIFY {
         let cd = unsafe { &*(lp as *const NMCUSTOMDRAW) };
@@ -284,7 +269,6 @@ impl Win {
         unsafe { DestroyWindow(self.hwnd()) };
     }
 
-    /// Đúng khi `msg` là phím điều hướng của cửa sổ này (Tab, Enter, Esc) và đã được xử lý.
     pub fn dialog_message(&self, msg: &MSG) -> bool {
         self.is_open() && unsafe { IsDialogMessageW(self.hwnd(), msg) } != 0
     }
@@ -298,7 +282,6 @@ impl Win {
         };
     }
 
-    /// Font giao diện của Windows (Segoe UI 9pt) theo DPI, thêm bản đậm cho tiêu đề.
     fn layout(&self) {
         let mut ncm: NONCLIENTMETRICSW = unsafe { std::mem::zeroed() };
         ncm.cbSize = size_of::<NONCLIENTMETRICSW>() as u32;
@@ -328,7 +311,6 @@ impl Win {
         }
     }
 
-    /// Icon nón lá đúng cỡ theo DPI cho thanh tiêu đề và Alt+Tab.
     fn set_icons(&self) {
         for (slot, metric, kind) in [(&self.icon_big, SM_CXICON, ICON_BIG), (&self.icon_small, SM_CXSMICON, ICON_SMALL)]
         {
@@ -345,8 +327,6 @@ impl Win {
         }
     }
 
-    /// Tạo cửa sổ ẩn, chưa điền nội dung; `false` nếu đã mở (khi đó đưa lên trước).
-    /// Mở trên màn hình có cửa sổ cha, hoặc có con trỏ chuột (nơi vừa bấm icon khay).
     pub fn create(&self, class: PCWSTR, proc: WNDPROC, title: &str, owner: HWND) -> bool {
         if self.is_open() {
             unsafe {
@@ -430,7 +410,6 @@ impl Win {
         true
     }
 
-    /// Hiện sau khi đã điền nội dung.
     pub fn show(&self, focus_id: i32) {
         unsafe {
             ShowWindow(self.hwnd(), SW_SHOW);
@@ -439,7 +418,6 @@ impl Win {
         }
     }
 
-    /// Các message chung; `Some` nếu đã xử lý.
     pub fn handle(&self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let hdc = wp as HDC;
         let colors = |bg: COLORREF, brush: &Slot| unsafe {
@@ -463,7 +441,6 @@ impl Win {
                 }
                 Some(0)
             }
-            // Giữ ô đang chọn khi chuyển qua cửa sổ khác rồi quay lại.
             WM_ACTIVATE => unsafe {
                 if wp & 0xFFFF == WA_INACTIVE as usize {
                     self.focus.set(GetFocus());
@@ -502,14 +479,13 @@ impl Win {
                 }
                 self.hwnd.set(null_mut());
                 self.focus.set(null_mut());
-                None // để cửa sổ dọn phần riêng của nó
+                None
             }
             _ => None,
         }
     }
 }
 
-/// WM_SETTINGCHANGE báo đổi sáng/tối.
 pub fn is_color_change(lp: LPARAM) -> bool {
     if lp == 0 {
         return false;

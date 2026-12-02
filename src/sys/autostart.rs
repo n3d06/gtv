@@ -1,10 +1,3 @@
-//! Khởi động cùng Windows: quyền thường dùng khóa HKCU\...\Run; quyền admin dùng task
-//! "highest privileges" vì khóa Run không nâng quyền được. Task tạo từ XML để tắt các mặc
-//! định không hợp: không chạy khi dùng pin, tự dừng sau 3 ngày, ưu tiên thấp.
-//!
-//! Task chạy exe với quyền admin mà không hỏi UAC, nên chỉ tạo khi exe nằm trong Program Files:
-//! exe ở thư mục quyền thường ghi được thì chương trình nào cũng thay được nó để mượn quyền admin.
-
 use std::fs;
 use std::path::Path;
 use std::ptr::null_mut;
@@ -26,7 +19,6 @@ use crate::sys::{process, wide, windows_dir};
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const NAME: PCWSTR = w!("gotiengviet");
 const ADMIN_TASK: PCWSTR = w!("AdminTask");
-/// Chạy theo lịch khởi động: thấy bản khác đang chạy thì lặng lẽ thoát, không mở bảng điều khiển.
 pub const AUTOSTART_ARG: &str = "--autostart";
 
 fn exe_path() -> Option<String> {
@@ -44,13 +36,12 @@ fn known_folder(id: &GUID) -> Option<String> {
     dir
 }
 
-/// `exe` nằm trong một trong các thư mục `dirs` (không phân biệt hoa/thường, không có "..").
 fn inside(exe: &str, dirs: &[String]) -> bool {
     let exe = exe.to_lowercase();
     !exe.contains("..") && dirs.iter().any(|d| exe.starts_with(&(d.to_lowercase() + "\\")))
 }
 
-/// Đường dẫn exe nếu task admin được phép chạy nó.
+/// Task admin không hỏi UAC: exe ngoài Program Files thì ai cũng thay được để mượn quyền.
 fn protected_exe() -> Option<String> {
     let dirs: Vec<String> = [FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86].iter().filter_map(known_folder).collect();
     exe_path().filter(|exe| inside(exe, &dirs))
@@ -84,7 +75,6 @@ fn task_mark(on: bool) {
     if on { registry::set_dword(APP_KEY, ADMIN_TASK, 1) } else { registry::delete(APP_KEY, ADMIN_TASK) }
 }
 
-/// Chạy `file` qua ShellExecute; `wait` thì chờ xong và trả `true` nếu mã thoát là 0.
 fn shell(verb: PCWSTR, file: &str, args: &str, show: i32, wait: bool) -> bool {
     let file = wide(file);
     let args = wide(args);
@@ -114,7 +104,6 @@ fn shell(verb: PCWSTR, file: &str, args: &str, show: i32, wait: bool) -> bool {
     }
 }
 
-/// "runas": đang admin thì không hiện UAC, đang quyền thường thì Windows hỏi.
 fn schtasks(args: &str) -> bool {
     shell(w!("runas"), &windows_dir("System32\\schtasks.exe"), args, SW_HIDE, true)
 }
@@ -142,8 +131,7 @@ fn task_xml(exe: &str) -> Option<Vec<u8>> {
     Some(xml.encode_utf16().flat_map(u16::to_le_bytes).collect())
 }
 
-/// `false` nếu exe không nằm trong Program Files. File XML ghi cạnh exe: thư mục đó chỉ admin
-/// ghi được, không như %TEMP% (quyền thường đổi được TEMP để trỏ lệnh ghi vào file hệ thống).
+/// XML ghi cạnh exe, không ở %TEMP% mà quyền thường trỏ đi chỗ khác được.
 fn task_create() -> bool {
     let Some(exe) = protected_exe() else { return false };
     let Some(xml) = task_xml(&exe) else { return false };
@@ -187,7 +175,7 @@ pub fn on_start() {
         return;
     }
     if protected_exe().is_none() {
-        before_unelevate(); // task tạo từ bản cũ cho exe ngoài Program Files: đổi về khóa Run
+        before_unelevate();
     } else if run_key_exists() && task_create() {
         run_key_set(false);
     }

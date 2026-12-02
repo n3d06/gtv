@@ -1,5 +1,3 @@
-//! Luồng hook bàn phím và chuột. Callback không làm I/O, chỉ hỏi engine rồi trả về.
-
 use std::cell::RefCell;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -22,7 +20,6 @@ use crate::sys::process::{self, Process};
 
 const WM_HOOK_PAUSE: u32 = WM_APP + 4;
 
-/// Thanh địa chỉ, ô có gợi ý bôi đen.
 const PAD_APPS: [&str; 10] = [
     "chrome.exe",
     "msedge.exe",
@@ -36,7 +33,6 @@ const PAD_APPS: [&str; 10] = [
     "excel.exe",
 ];
 
-/// Cùng thứ tự với bit LSHIFT..RWIN của engine.
 const MOD_VKS: [u16; 8] = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
 
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -117,8 +113,7 @@ impl State {
         let vk = k.vkCode as u16;
         let up = k.flags & LLKHF_UP != 0;
         let bit = mod_bit(vk);
-        // Hook có thể không thấy lúc nhả phím (Win+L, UAC), làm Ctrl/Alt/Win bị kẹt. Không đối
-        // chiếu khi đang chờ phát lại: trạng thái thật lúc đó chưa cập nhật.
+        // Hook có thể không thấy lúc nhả phím (Win+L, UAC), làm Ctrl/Alt/Win bị kẹt.
         if self.mods != 0 && bit == 0 && !up && !emit::pending() {
             self.mods &= held_mods();
         }
@@ -204,13 +199,11 @@ fn run(ready: Sender<bool>) {
     }
 }
 
-/// `false` nếu không cài được hook.
 pub fn start() -> bool {
     let (tx, rx) = channel();
     thread::Builder::new().stack_size(64 * 1024).spawn(move || run(tx)).is_ok() && rx.recv() == Ok(true)
 }
 
-/// `true`: gỡ hẳn hook (app loại trừ), `false`: cài lại.
 pub fn pause(on: bool) {
     let tid = THREAD.load(Relaxed);
     if tid != 0 {

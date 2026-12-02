@@ -1,6 +1,3 @@
-//! Log khi chạy với --log hoặc --selftest: ra stdout nếu là file/pipe, không thì ra console.
-//! Sự kiện phím đi qua kênh tới luồng riêng: callback hook không làm I/O.
-
 use std::io::Write;
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
@@ -66,7 +63,6 @@ pub fn line(args: fmt::Arguments) {
     }
 }
 
-/// In mọi sự kiện phím (chỉ khi bật log).
 pub fn start_keys() {
     if !enabled() {
         return;

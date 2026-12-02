@@ -1,6 +1,3 @@
-//! File danh sách trong %APPDATA%\gotiengviet (app loại trừ, gõ tắt): UTF-8, mỗi dòng một
-//! mục, # là chú thích. Sửa tay bằng trình soạn thảo khác thì lưu xong bộ gõ tự nạp lại.
-
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -22,7 +19,6 @@ impl ListFile {
         f
     }
 
-    /// `true` nếu thời gian sửa file đổi từ lần trước.
     pub fn changed(&mut self) -> bool {
         let t = self.path.as_ref().and_then(|p| fs::metadata(p).and_then(|m| m.modified()).ok());
         if t == self.mtime {
@@ -62,7 +58,6 @@ impl ListFile {
     }
 }
 
-/// Các dòng có nội dung, đã bỏ khoảng trắng hai đầu, bỏ dòng trống và chú thích.
 pub fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.lines().map(|l| l.trim_matches([' ', '\t', '\r', '\u{feff}'])).filter(|l| !l.is_empty() && !l.starts_with('#'))
 }
@@ -90,7 +85,6 @@ mod tests {
         assert!(f.write("", "y\r\n"), "ghi đè file đã có");
         assert!(!path.with_extension("txt.tmp").exists(), "không sót file .tmp");
 
-        // Người dùng sửa file bằng trình soạn thảo khác.
         let later = SystemTime::now() + std::time::Duration::from_secs(3600);
         fs::write(&path, "z\r\n").unwrap();
         fs::File::options().write(true).open(&path).unwrap().set_modified(later).unwrap();

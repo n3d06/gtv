@@ -1,6 +1,3 @@
-//! Gõ tắt: %APPDATA%\gotiengviet\macro.txt, mỗi dòng "chữ tắt nội dung" (cách nhau bằng
-//! dấu cách, Tab, hoặc dấu - : =). Luồng giao diện nạp file; luồng hook tra danh sách.
-
 use std::sync::{Mutex, RwLock};
 
 use crate::data::list_file::{self, ListFile};
@@ -17,8 +14,6 @@ pub struct Macro {
 }
 
 impl Macro {
-    /// Dạng ghi file và hiện trong danh sách. Dấu - đứng riêng nên nội dung bắt đầu bằng
-    /// - : = vẫn giữ nguyên khi đọc lại.
     pub fn line(&self) -> String {
         format!("{} - {}", self.key, self.value)
     }
@@ -31,8 +26,7 @@ fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
-/// "ko không", "ko - không", "ko: không", "ko = không" đều được. Dấu - chỉ là dấu ngăn
-/// cách khi đứng riêng, để nội dung như "-5 độ" vẫn giữ nguyên.
+/// Dấu - chỉ ngăn cách khi đứng riêng, để nội dung như "-5 độ" giữ nguyên.
 pub fn parse_line(s: &str) -> Option<Macro> {
     let s = s.trim_matches(is_blank);
     let end = s.find(|c| is_blank(c) || c == ':' || c == '=').unwrap_or(s.len());
@@ -48,7 +42,6 @@ pub fn parse_line(s: &str) -> Option<Macro> {
     ok.then(|| Macro { key: key.to_owned(), value: value.to_owned() })
 }
 
-/// Viết hoa cả chữ tắt (từ 2 chữ) thì viết hoa cả nội dung; viết hoa chữ đầu thì hoa chữ đầu.
 fn match_case(word: &str, value: &str) -> String {
     if word.chars().count() > 1 && !word.chars().any(char::is_lowercase) {
         return value.to_uppercase();

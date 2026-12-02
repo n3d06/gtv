@@ -1,5 +1,3 @@
-//! Giả lập gõ vào ô EDIT và RichEdit của cửa sổ thử; chỉ gõ khi cửa sổ thử có focus.
-
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::HWND;
@@ -57,8 +55,6 @@ fn send(ins: &[INPUT]) {
     unsafe { SendInput(ins.len() as u32, ins.as_ptr(), size_of::<INPUT>() as i32) };
 }
 
-/// Giả lập người dùng gõ; '<' là Backspace. `burst`: dồn cả chuỗi vào một lần SendInput
-/// (gõ nhanh nhất có thể), không thì mỗi phím một lần.
 fn type_keys(s: &str, burst: bool) {
     let mut all = Vec::new();
     for c in s.bytes() {
@@ -115,8 +111,6 @@ fn run_cases(wnd: HWND, ctl: HWND, name: &str, burst: bool) -> usize {
     fails
 }
 
-/// Gỡ hook như khi vào app loại trừ: phím phải đi thẳng. Các bài gõ chạy sau đó kiểm tra
-/// việc cài lại hook.
 fn check_pause(wnd: HWND, ctl: HWND) -> usize {
     hook::pause(true);
     pump_for(100);
@@ -138,7 +132,6 @@ fn check_pause(wnd: HWND, ctl: HWND) -> usize {
     1
 }
 
-/// Mã thoát: 0 đạt.
 pub fn run() -> i32 {
     unsafe {
         LoadLibraryW(w!("msftedit.dll"));

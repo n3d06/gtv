@@ -1,5 +1,3 @@
-//! Giá trị registry trong HKCU.
-
 use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;

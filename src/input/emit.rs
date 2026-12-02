@@ -1,6 +1,3 @@
-//! Luồng phát ký tự. `PENDING` đếm số lần phát mà hook chưa thấy `MAGIC_END`: lúc
-//! SendInput trả về, phím người dùng gõ trước có thể vẫn xếp hàng phía trước.
-
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -13,7 +10,6 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_BACK,
 };
 
-/// dwExtraInfo của phím do bộ gõ phát ra; `MAGIC_END` đánh dấu sự kiện cuối của một lần phát.
 pub const MAGIC: usize = 0x4754_5621;
 pub const MAGIC_END: usize = 0x4754_5622;
 
@@ -27,8 +23,6 @@ pub struct KeyIn {
     pub flags: KEYBD_EVENT_FLAGS,
 }
 
-/// Xóa `backspaces` ký tự, gõ `text`, rồi phát lại `key`, trong một lần SendInput.
-/// `pad`: gõ ký tự đệm trước để thay phần gợi ý đang bôi đen.
 #[derive(Default)]
 pub struct Req {
     pub backspaces: usize,
@@ -93,7 +87,6 @@ fn send(r: &Req) {
     }
 }
 
-/// `false` nếu hàng đợi đầy.
 pub fn push(r: Req) -> bool {
     let Some(q) = QUEUE.get() else { return false };
     LAST_PUSH.store(unsafe { GetTickCount() }, Relaxed);
@@ -105,7 +98,6 @@ pub fn push(r: Req) -> bool {
     true
 }
 
-/// Hook vừa thấy sự kiện cuối của một lần phát.
 pub fn passed() {
     if PENDING.fetch_sub(1, Relaxed) <= 0 {
         PENDING.store(0, Relaxed);

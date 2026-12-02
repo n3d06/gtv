@@ -1,9 +1,3 @@
-//! gotiengviet.exe: bộ gõ tiếng Việt Telex/VNI.
-//!
-//!   gotiengviet.exe              chạy ngầm, icon dưới khay, Ctrl+Shift bật/tắt
-//!   gotiengviet.exe --log        in mọi sự kiện phím ra console, Ctrl+C để thoát
-//!   gotiengviet.exe --selftest   tự mở cửa sổ thử, giả lập gõ nhanh, kiểm tra kết quả
-
 #![windows_subsystem = "windows"]
 
 mod data;
@@ -39,14 +33,12 @@ extern "system" fn on_ctrl(_: u32) -> BOOL {
     1
 }
 
-/// Hai bản cùng chạy sẽ thay chữ hai lần. Chờ tối đa 3 giây vì khi chuyển quyền, bản mới
-/// khởi động lúc bản cũ đang thoát. `open_panel`: bản đang chạy nhận mở bảng điều khiển
-/// thì bản này thoát luôn.
+/// Chờ tối đa 3 giây: khi chuyển quyền, bản mới khởi động lúc bản cũ đang thoát.
 fn single_instance(open_panel: bool) -> bool {
     for _ in 0..30 {
         let m = unsafe { CreateMutexW(std::ptr::null(), 0, w!("Local\\gotiengviet")) };
         if !m.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
-            return true; // giữ handle tới khi thoát
+            return true;
         }
         if !m.is_null() {
             unsafe { CloseHandle(m) };
@@ -59,7 +51,6 @@ fn single_instance(open_panel: bool) -> bool {
     false
 }
 
-/// Không tạo được icon khay: vẫn gõ được, thoát bằng Ctrl+C.
 fn run_messages() {
     unsafe {
         let mut msg: MSG = std::mem::zeroed();

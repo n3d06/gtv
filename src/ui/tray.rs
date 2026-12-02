@@ -1,6 +1,3 @@
-//! Icon khay (chữ V/E rỗng, màu theo theme taskbar), âm báo bật/tắt, menu, lưu cài đặt,
-//! nạp lại file danh sách, tự kiểm tra cập nhật, trả bớt bộ nhớ định kỳ.
-
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -28,7 +25,6 @@ use crate::ui::settings;
 use crate::ui::window::{self, Slot};
 
 const WM_TRAY: u32 = WM_APP + 1;
-/// Bản chạy sau nhờ bản đang chạy mở bảng điều khiển.
 const WM_GTV_SHOW: u32 = WM_APP + 5;
 const CLASS: PCWSTR = w!("GotiengvietTray");
 const ID_TOGGLE: usize = 1;
@@ -39,24 +35,18 @@ const TIMER_TRIM: usize = 2;
 const TIMER_FILES: usize = 3;
 const TIMER_UPDATE: usize = 4;
 const TIMER_ICON: usize = 5;
-/// Chờ mạng sẵn sàng sau khi khởi động, rồi mỗi ngày một lần.
 const UPDATE_FIRST_MS: u32 = 30 * 1000;
 const UPDATE_PERIOD_MS: u32 = 24 * 60 * 60 * 1000;
-/// Vẽ icon to gấp SS lần rồi thu nhỏ để nét mượt.
 const SS: i32 = 4;
 
 static WND: Slot = Slot::new();
 static ICON_V: Slot = Slot::new();
 static ICON_E: Slot = Slot::new();
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
-/// Đang chuyển quyền: bản mới phải chờ bản này thoát, không mở bảng điều khiển ở đây.
 static SWITCHING: AtomicBool = AtomicBool::new(false);
 static SOUND: AtomicBool = AtomicBool::new(true);
-/// Cửa sổ trước là app loại trừ: icon hiện E dù đang bật.
 static EXCLUDED: AtomicBool = AtomicBool::new(false);
-/// Lần kiểm tra đang chạy là tự động, không phải bấm nút.
 static AUTO_CHECK: AtomicBool = AtomicBool::new(false);
-/// Bản mới đã báo, không báo lại.
 static NOTIFIED: Mutex<String> = Mutex::new(String::new());
 
 const HOTKEY: windows_sys::core::PCWSTR = w!("Hotkey");
@@ -67,7 +57,6 @@ fn wnd() -> HWND {
     WND.get()
 }
 
-/// Trả các trang không dùng về cho Windows; cần lại thì lấy về rất nhanh.
 fn trim() {
     unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
 }
@@ -86,7 +75,6 @@ fn make_dib(dc: HDC, w: i32, bits: &mut *mut u32) -> HBITMAP {
     unsafe { CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (bits as *mut *mut u32).cast(), null_mut(), 0) }
 }
 
-/// Chữ rỗng: vẽ viền chữ ở cỡ lớn, độ phủ của mỗi ô SS x SS thành độ trong suốt.
 fn make_icon(letter: char, rgb: u32) -> HICON {
     unsafe {
         let sz = GetSystemMetrics(SM_CXSMICON).min(64);
@@ -213,8 +201,7 @@ fn update_icon(msg: NOTIFY_ICON_MESSAGE) -> bool {
     unsafe { Shell_NotifyIconW(msg, &n) != 0 }
 }
 
-/// Khởi động cùng Windows thường chạy trước khi taskbar sẵn sàng nên NIM_ADD thất bại; thử
-/// lại tới khi được. NIM_ADD có thể báo lỗi vì quá giờ dù icon đã thêm, nên thử NIM_MODIFY trước.
+/// Lúc khởi động taskbar có thể chưa sẵn sàng; NIM_ADD có thể báo lỗi dù đã thêm.
 fn add_icon() {
     unsafe {
         if update_icon(NIM_MODIFY) || update_icon(NIM_ADD) {
@@ -225,8 +212,6 @@ fn add_icon() {
     }
 }
 
-/// Âm bật/tắt của Windows (Speech On/Off), phát nền nên không chặn luồng giao diện.
-/// Bản Windows rút gọn không có file thì dùng Beep.
 fn play_toggle(on: bool) {
     if !sound() {
         return;
@@ -241,7 +226,6 @@ fn play_toggle(on: bool) {
 }
 
 fn load_settings() {
-    // Chỉ nhận phím tắt có trong bảng điều khiển.
     if let Some(hk) =
         registry::get_dword(APP_KEY, HOTKEY).filter(|hk| engine::HOTKEY_PRESETS.iter().any(|p| p.0 == *hk))
     {
@@ -271,7 +255,6 @@ pub fn set_options(opts: u32) {
     registry::set_dword(APP_KEY, OPTIONS, SETTINGS.options());
 }
 
-/// Chạy lại bản mới với quyền khác; thành công thì bản này thoát.
 pub fn switch_admin() {
     SWITCHING.store(true, Relaxed);
     let ok = if process::is_elevated() {
@@ -287,7 +270,6 @@ pub fn switch_admin() {
     }
 }
 
-/// Nhờ bản đang chạy mở bảng điều khiển; `false` nếu không có bản nào nhận.
 pub fn show_running() -> bool {
     let w = unsafe { FindWindowW(CLASS, null()) };
     let mut shown = 0;
@@ -309,8 +291,6 @@ pub fn quit() {
     unsafe { DestroyWindow(wnd()) };
 }
 
-/// App loại trừ (thường là game): gỡ hẳn hook bàn phím để bộ gõ coi như không chạy.
-/// Không đọc được tên exe (tiến trình được bảo vệ) thì giữ hook.
 fn check_foreground() {
     let exe = process::exe_of_window(unsafe { GetForegroundWindow() });
     let ex = exe.is_some_and(|e| exclude::has(&e));
@@ -324,7 +304,6 @@ extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i
     check_foreground();
 }
 
-/// Thông báo khay khi tự kiểm tra thấy bản mới; bấm vào thì mở trang tải.
 fn notify_update() {
     let latest = update::latest();
     let mut notified = NOTIFIED.lock().unwrap();
@@ -348,8 +327,7 @@ fn auto_check_update() {
     update::check(wnd());
 }
 
-/// Menu tối: Win32 không có API công khai, dùng uxtheme ordinal 135 (SetPreferredAppMode,
-/// 2 tối, 3 sáng) và 136 (FlushMenuThemes). Không có thì menu giữ màu sáng.
+/// uxtheme ordinal 135 (SetPreferredAppMode) và 136 (FlushMenuThemes), không có API công khai.
 fn apply_menu_theme() {
     type SetMode = unsafe extern "system" fn(i32) -> i32;
     type Flush = unsafe extern "system" fn();
@@ -374,7 +352,6 @@ fn apply_menu_theme() {
     }
 }
 
-/// Menu chỉ giữ việc hay làm; mọi cài đặt nằm trong bảng điều khiển.
 fn show_menu() {
     apply_menu_theme();
     unsafe {
@@ -429,7 +406,7 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             TIMER_FILES => {
                 let ex = exclude::reload_if_changed();
                 if macros::reload_if_changed() | ex {
-                    settings::refresh(); // số mục trên nút
+                    settings::refresh();
                 }
                 if ex {
                     check_foreground();
@@ -462,7 +439,6 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
     0
 }
 
-/// Chạy vòng message của khay; `false` nếu không tạo được cửa sổ.
 pub fn run() -> bool {
     autostart::on_start();
     load_settings();

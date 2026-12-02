@@ -1,7 +1,4 @@
-//! Bảng điều khiển: các ô đổi là áp dụng và lưu ngay. Phần cửa sổ, DPI, sáng/tối nằm ở window.rs.
-//!
-//! Ô chọn và khung nhóm có theme vẽ chữ màu đen bất kể WM_CTLCOLOR*, nên tự vẽ: ô chọn qua
-//! NM_CUSTOMDRAW, khung nhóm vẽ trong WM_PAINT.
+//! Theme vẽ chữ ô chọn và khung nhóm màu đen bất kể WM_CTLCOLOR*, nên tự vẽ.
 
 use std::ptr::null_mut;
 
@@ -29,7 +26,6 @@ const ID_MACROS: i32 = 12;
 const ID_DEFAULT: i32 = 13;
 const ID_UPDATE: i32 = 14;
 const ID_UPDATE_TEXT: i32 = 15;
-/// Từ đây trở đi là ô chọn và ô tròn, tự vẽ.
 const ID_ENABLE: i32 = 20;
 const ID_OLD_STYLE: i32 = 21;
 const ID_W_ALONE: i32 = 22;
@@ -38,7 +34,6 @@ const ID_SOUND: i32 = 24;
 const ID_AUTOSTART: i32 = 25;
 const ID_AUTO_UPDATE: i32 = 26;
 const ID_ADMIN: i32 = 27;
-/// + chỉ số trong HOTKEY_PRESETS.
 const ID_HK: i32 = 40;
 const ID_TELEX: i32 = 50;
 const ID_VNI: i32 = 51;
@@ -53,8 +48,6 @@ const fn ctl(class: Class, text: &'static str, style: u32, id: i32, rect: [i32; 
     Ctl { class, text, style, id, rect }
 }
 
-/// Thứ tự trong bảng là thứ tự Tab. Ô dài chiếm cả dòng, ô ngắn xếp hai cột.
-/// Chữ trên hai nút danh sách có thêm số mục, đặt trong `refresh`.
 static CTLS: [Ctl; 22] = [
     ctl(Class::Button, "Đóng", BS_DEFPUSHBUTTON as u32 | GROUP, ID_CLOSE, [378, 14, 122, 30]),
     ctl(Class::Button, "Thoát", PUSH, ID_EXIT, [378, 52, 122, 30]),
@@ -80,7 +73,6 @@ static CTLS: [Ctl; 22] = [
     ctl(Class::Button, "Mặc định", PUSH, ID_DEFAULT, [378, 262, 122, 30]),
 ];
 
-/// Khung nhóm: tiêu đề, x, y, rộng, cao.
 const GROUPS: [(&str, [i32; 4]); 2] = [("Điều khiển", [12, 6, 354, 88]), ("Tùy chọn", [12, 100, 354, 150])];
 
 static WIN: Win = Win::new(&CTLS, (512, 304), None);
@@ -89,7 +81,6 @@ fn set_check(id: i32, on: bool) {
     window::send(WIN.item(id), BM_SETCHECK, if on { BST_CHECKED } else { BST_UNCHECKED } as WPARAM, 0);
 }
 
-/// Hai dòng phía trên nút cập nhật: tình trạng rồi số phiên bản. Có bản mới thì nút thành nút tải.
 fn refresh_update() {
     let st = update::state();
     let (what, ver) = match st {
@@ -119,7 +110,7 @@ pub fn refresh() {
     set_check(ID_VNI, opts & OPT_VNI != 0);
     set_check(ID_OLD_STYLE, opts & OPT_OLD_STYLE != 0);
     set_check(ID_W_ALONE, opts & OPT_W_ALONE != 0);
-    WIN.enable(ID_W_ALONE, opts & OPT_VNI == 0); // chỉ có nghĩa với Telex
+    WIN.enable(ID_W_ALONE, opts & OPT_VNI == 0);
     set_check(ID_MACRO, opts & OPT_MACRO != 0);
     set_check(ID_SOUND, tray::sound());
     set_check(ID_AUTOSTART, autostart::enabled());
@@ -128,7 +119,6 @@ pub fn refresh() {
     refresh_update();
 }
 
-/// Khung nhóm bo góc, tiêu đề nằm đè lên cạnh trên như groupbox.
 fn paint(w: HWND) {
     let s = |v| WIN.scale(v);
     unsafe {
@@ -165,13 +155,11 @@ fn paint(w: HWND) {
     }
 }
 
-/// Pha `a` về phía `b` theo `step` phần mười.
 fn mix(a: u32, b: u32, step: u32) -> u32 {
     let ch = |s: u32| (((a >> s & 0xFF) * (10 - step) + (b >> s & 0xFF) * step) / 10) << s;
     ch(0) | ch(8) | ch(16)
 }
 
-/// Segoe Fluent Icons (Windows 11, ô bo góc), máy không có thì Segoe MDL2 Assets (Windows 10).
 fn icon_font(dc: HDC, px: i32) -> HFONT {
     let make = |face| unsafe { CreateFontW(-px, 0, 0, 0, 0, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, 0, 0, face) };
     let font = make(w!("Segoe Fluent Icons"));
@@ -189,7 +177,6 @@ fn icon_font(dc: HDC, px: i32) -> HFONT {
     make(w!("Segoe MDL2 Assets"))
 }
 
-/// Ô chọn/ô tròn vẽ bằng glyph của font biểu tượng, tô màu nhấn của Windows như Windows 11.
 fn draw_check(cd: &NMCUSTOMDRAW) -> LRESULT {
     if cd.dwDrawStage != CDDS_PREPAINT {
         return CDRF_DODEFAULT as LRESULT;
@@ -200,7 +187,6 @@ fn draw_check(cd: &NMCUSTOMDRAW) -> LRESULT {
     let checked = window::send(h, BM_GETCHECK, 0, 0) == BST_CHECKED as LRESULT;
     let st = cd.uItemState;
     let disabled = st & CDIS_DISABLED != 0;
-    // Rê chuột thì nhạt bớt, bấm giữ thì nhạt thêm, như ô chọn của Windows 11.
     let fade = if disabled {
         0
     } else if st & CDIS_SELECTED != 0 {
@@ -216,7 +202,7 @@ fn draw_check(cd: &NMCUSTOMDRAW) -> LRESULT {
         (false, false) => (mix(window::accent(), pal().bg, fade), 0xFFFFFF),
     };
     let outline = mix(pal().dim, pal().text, fade);
-    let size = WIN.scale(13); // bằng ô chọn gốc của Windows ở 96 DPI
+    let size = WIN.scale(13);
     let tick = size * 3 / 4;
     // Glyph tô kín nhỏ hơn glyph viền: vẽ cả viền cùng màu để ô đã chọn bằng ô trống.
     let glyphs: &[(char, u32, i32)] = match (radio, checked) {
@@ -273,7 +259,7 @@ fn on_command(id: i32) {
     match id {
         ID_CLOSE | IDCANCEL => return WIN.close(),
         ID_EXIT => return tray::quit(),
-        ID_ENABLE => return SETTINGS.toggle(), // WM_GTV_STATE sẽ cập nhật ô
+        ID_ENABLE => return SETTINGS.toggle(),
         ID_ADMIN => return tray::switch_admin(),
         ID_EXCLUDE => return list_editor::show(list_editor::Kind::Exclude, WIN.hwnd()),
         ID_MACROS => return list_editor::show(list_editor::Kind::Macro, WIN.hwnd()),
@@ -328,7 +314,6 @@ pub fn show() {
     }
 }
 
-/// Tab, Enter, Esc trong bảng điều khiển và các cửa sổ danh sách.
 pub fn dialog_message(msg: &MSG) -> bool {
     list_editor::dialog_message(msg) || WIN.dialog_message(msg)
 }

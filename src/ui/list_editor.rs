@@ -1,7 +1,3 @@
-//! Cửa sổ sửa danh sách app loại trừ và gõ tắt: một ô nhập, nút Thêm, danh sách một cột.
-//! Mỗi dòng gõ tắt hiện đúng như trong file ("vn - Việt Nam"), ô nhập đọc theo cùng quy tắc.
-//! Danh sách hiển thị chính là dữ liệu: mỗi lần thêm/sửa/xóa là ghi lại cả file rồi nạp lại.
-
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::SystemServices::SS_LEFT;
@@ -80,7 +76,6 @@ fn entry(kind: Kind) -> HWND {
     win(kind).item(ID_ENTRY)
 }
 
-/// Cột duy nhất lấp kín chiều ngang (tính cả khi thanh cuộn hiện/ẩn).
 fn size_column(u: &Win) {
     send(u.item(ID_LIST), LVM_SETCOLUMNWIDTH, 0, LVSCW_AUTOSIZE_USEHEADER as LPARAM);
 }
@@ -118,7 +113,7 @@ fn row(lv: HWND, i: usize) -> String {
         if n + 1 < buf.len() {
             return String::from_utf16_lossy(&buf[..n]);
         }
-        buf.resize(buf.len() * 2, 0); // đầy bộ đệm thì có thể bị cắt: đọc lại, nếu không lưu sẽ mất phần sau
+        buf.resize(buf.len() * 2, 0); // đầy bộ đệm thì có thể bị cắt
     }
 }
 
@@ -142,7 +137,6 @@ fn select_row(lv: HWND, i: usize) {
     send(lv, LVM_ENSUREVISIBLE, i, 0);
 }
 
-/// Chữ tắt của dòng gõ tắt; app loại trừ thì cả dòng là khóa.
 fn key_of(kind: Kind, row: &str) -> Option<String> {
     match kind {
         Kind::Macro => macros::parse_line(row).map(|m| m.key),
@@ -150,13 +144,11 @@ fn key_of(kind: Kind, row: &str) -> Option<String> {
     }
 }
 
-/// Dòng có cùng chữ tắt / tên exe (không phân biệt hoa/thường).
 fn find_row(kind: Kind, key: &str) -> Option<usize> {
     let key = key.to_lowercase();
     rows(list(kind)).iter().position(|r| key_of(kind, r).is_some_and(|k| k.to_lowercase() == key))
 }
 
-/// Danh sách đang có trong bộ nhớ (vừa nạp từ file) lên ListView.
 fn load_rows(kind: Kind) {
     let lv = list(kind);
     send(lv, LVM_DELETEALLITEMS, 0, 0);
@@ -169,8 +161,6 @@ fn load_rows(kind: Kind) {
     }
 }
 
-/// Ghi cả danh sách đang hiện ra file. Ghi lỗi (file đang bị chương trình khác giữ) thì báo
-/// và hiện lại đúng nội dung trong file.
 fn save(kind: Kind) -> bool {
     let rows = rows(list(kind));
     let ok = match kind {
@@ -187,14 +177,13 @@ fn save(kind: Kind) -> bool {
     ok
 }
 
-/// Ô nhập thành (dòng, khóa); `None` nếu không hợp lệ.
 fn read_entry(kind: Kind) -> Option<(String, String)> {
     let text = window::text_of(entry(kind));
     let text = text.trim_matches([' ', '\t']);
     match kind {
         Kind::Macro => {
             let m = macros::parse_line(text)?;
-            Some((m.line(), m.key)) // viết lại cho đều một kiểu
+            Some((m.line(), m.key))
         }
         Kind::Exclude => {
             let name = exclude::normalize(text)?;
@@ -223,7 +212,7 @@ fn add(kind: Kind) {
     };
     if save(kind) {
         select_row(lv, i);
-        window::set_text(entry(kind), ""); // lưu lỗi thì giữ chữ trong ô để thử lại
+        window::set_text(entry(kind), "");
     }
     unsafe { SetFocus(entry(kind)) };
 }
@@ -240,13 +229,11 @@ fn delete_selected(kind: Kind) {
     save(kind);
 }
 
-/// Chữ tắt đã có thì nút thành "Lưu" (sửa nội dung), chưa có thì "Thêm".
 fn update_add_label(kind: Kind) {
     let exists = read_entry(kind).is_some_and(|(_, key)| find_row(kind, &key).is_some());
     win(kind).set_item_text(ID_ADD, if exists { "Lưu" } else { "Thêm" });
 }
 
-/// Bấm một dòng gõ tắt thì đưa lên ô nhập để sửa.
 fn edit_selected(kind: Kind) {
     let lv = list(kind);
     if send(lv, LVM_GETSELECTEDCOUNT, 0, 0) != 1 {
@@ -258,7 +245,6 @@ fn edit_selected(kind: Kind) {
     }
 }
 
-/// Gợi ý tên exe của các cửa sổ đang mở (trừ app đã có trong danh sách).
 extern "system" fn add_running_app(w: HWND, _: LPARAM) -> BOOL {
     let visible = unsafe {
         IsWindowVisible(w) != 0
@@ -292,7 +278,7 @@ fn fill(kind: Kind) {
             send(entry(kind), EM_LIMITTEXT, 1024, 0);
         }
         Kind::Exclude => {
-            send(entry(kind), CB_LIMITTEXT, 260, 0); // cho dán cả đường dẫn; read_entry cắt lấy tên
+            send(entry(kind), CB_LIMITTEXT, 260, 0);
             unsafe { EnumWindows(Some(add_running_app), 0) };
         }
     }

@@ -1,5 +1,3 @@
-//! Tiến trình và cửa sổ: tên exe, quyền admin, tiến trình thật của app UWP.
-
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 
@@ -73,8 +71,7 @@ extern "system" fn find_app_child(w: HWND, lp: LPARAM) -> BOOL {
     0
 }
 
-/// Tiến trình của cửa sổ. App UWP chạy trong khung ApplicationFrameHost: lấy tiến trình
-/// thật ở cửa sổ con.
+/// App UWP chạy trong khung ApplicationFrameHost: lấy tiến trình thật ở cửa sổ con.
 pub fn window_pid(w: HWND) -> u32 {
     let mut pids = [0u32; 2];
     unsafe { GetWindowThreadProcessId(w, &mut pids[0]) };
@@ -89,7 +86,6 @@ pub fn window_pid(w: HWND) -> u32 {
     pids[0]
 }
 
-/// Tên exe của cửa sổ, bỏ qua cửa sổ của chính bộ gõ.
 pub fn exe_of_window(w: HWND) -> Option<String> {
     let pid = window_pid(w);
     if pid == 0 || pid == current_pid() {

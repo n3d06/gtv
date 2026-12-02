@@ -1,7 +1,3 @@
-//! Kiểm tra cập nhật: hỏi GitHub bản phát hành mới nhất (tính cả bản beta) trên luồng
-//! riêng, so với phiên bản đang chạy rồi báo về cửa sổ. Không tự tải bản cài: có bản mới
-//! thì mở trang phát hành để người dùng tải.
-
 use std::cmp::Ordering;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
@@ -18,7 +14,6 @@ use crate::sys::wide;
 
 pub const WM_GTV_UPDATE: u32 = WM_APP + 3;
 
-/// build.bat đặt GTV_VERSION (CI lấy từ tag); build tay là 0.0.0-dev.
 pub const VERSION: &str = match option_env!("GTV_VERSION") {
     Some(v) => v,
     None => "0.0.0-dev",
@@ -44,7 +39,6 @@ pub fn latest() -> String {
     LATEST.lock().unwrap().clone()
 }
 
-/// "1.2.3-beta.4" (bỏ chữ v đầu) thành số và hậu tố.
 fn parse(s: &str) -> ([u64; 3], &str) {
     let s = s.strip_prefix(['v', 'V']).unwrap_or(s);
     let (core, suffix) = s.split_once('-').unwrap_or((s, ""));
@@ -55,8 +49,7 @@ fn parse(s: &str) -> ([u64; 3], &str) {
     (v, suffix)
 }
 
-/// Như semver: không hậu tố là bản chính thức, mới hơn mọi bản beta; còn lại so từng đoạn,
-/// đoạn số so theo giá trị (beta.10 mới hơn beta.9).
+/// Bản chính thức mới hơn mọi bản beta; beta.10 mới hơn beta.9.
 fn cmp_suffix(a: &str, b: &str) -> Ordering {
     if a.is_empty() || b.is_empty() {
         return a.is_empty().cmp(&b.is_empty());
@@ -78,7 +71,6 @@ fn cmp_suffix(a: &str, b: &str) -> Ordering {
     }
 }
 
-/// `true` nếu `a` mới hơn `b`.
 pub fn newer(a: &str, b: &str) -> bool {
     let (x, sa) = parse(a);
     let (y, sb) = parse(b);
@@ -94,7 +86,6 @@ pub fn open_page() {
     unsafe { ShellExecuteW(null_mut(), w!("open"), url, null(), null(), SW_SHOWNORMAL) };
 }
 
-/// Giá trị chuỗi của "tag_name" trong JSON trả về, bỏ chữ v đầu.
 fn find_tag(body: &str) -> Option<String> {
     let rest = &body[body.find("\"tag_name\"")? + 10..];
     let rest = rest.trim_start_matches([' ', ':']).strip_prefix('"')?;
@@ -156,7 +147,6 @@ fn fetch() -> Option<String> {
     }
 }
 
-/// Kiểm tra trên luồng riêng, xong thì gửi `WM_GTV_UPDATE` tới `notify`.
 pub fn check(notify: HWND) {
     if STATE.swap(State::Checking as u8, Relaxed) == State::Checking as u8 {
         return;
