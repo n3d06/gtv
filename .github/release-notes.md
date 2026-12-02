@@ -1,14 +1,14 @@
 Bộ gõ tiếng Việt cho Windows 10/11.
 
 **Mới**
-- **Cài cho mọi người dùng**: bản cài hỏi cài cho riêng bạn hay cho mọi người dùng (vào Program Files, cần quyền admin).
-- **Icon khay hiện E khi đang ở app loại trừ**, rê chuột vào icon thấy "Tiếng Anh (app loại trừ)".
+- **Bản cài tiếng Việt.**
+- **Cập nhật xong bộ gõ tự chạy lại** nếu lúc cài đang chạy, kể cả khi cài im lặng.
 
 **Sửa**
-- Giữ Ctrl+Shift rồi click hoặc kéo chuột (chọn nhiều, kéo trong Photoshop, Excel) không còn bật/tắt tiếng Việt.
-- Sửa tay `exclude.txt`: tên app thiếu `.exe`, có cả đường dẫn hoặc ngoặc kép giờ vẫn được nhận.
-- Dòng gõ tắt rất dài không còn bị cắt khi sửa danh sách trong bảng điều khiển.
-- **Tự khởi động cùng Windows với quyền admin giờ chỉ dùng được khi cài cho mọi người dùng.** Cài cho riêng bạn thì exe nằm ở thư mục mà chương trình khác thay được, nên bộ gõ tự chuyển sang khởi động với quyền thường.
+- Máy đang nặng đôi khi làm bộ gõ ngừng gõ dấu tới khi mở lại, dù icon vẫn hiện V. Giờ chỉ cần chuyển sang cửa sổ khác là gõ lại được.
+- Gỡ cài đặt hỏi trước khi xóa danh sách gõ tắt và app loại trừ (mặc định giữ lại).
+- Cập nhật không còn bật lại "Khởi động cùng Windows" khi bạn đã tắt trong bảng điều khiển.
+- Cài cho mọi người dùng bằng mật khẩu của tài khoản admin khác: tự khởi động giờ ghi đúng cho tài khoản của bạn.
 
 **Cài**
 - `gotiengviet-{version}-setup.exe`: bản cài. Mặc định cài cho riêng bạn, không cần quyền admin.
