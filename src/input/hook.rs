@@ -133,21 +133,21 @@ impl State {
         eaten
     }
 
-    /// Hook phải cài và gỡ trên chính luồng hook. Lúc gỡ, phím nhả không tới được hook nên
-    /// khi cài lại phải đọc lại phím bổ trợ đang giữ.
+    /// Luôn cài mới: Windows có thể đã lặng lẽ gỡ hook chạy quá giờ.
     fn install(&mut self, on: bool) {
         unsafe {
-            if on && self.keyboard.is_null() {
+            if !self.keyboard.is_null() {
+                UnhookWindowsHookEx(self.mouse);
+                UnhookWindowsHookEx(self.keyboard);
+                self.keyboard = null_mut();
+                self.mouse = null_mut();
+            }
+            if on {
                 let module = GetModuleHandleW(std::ptr::null());
                 self.keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), module, 0);
                 self.mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module, 0);
                 self.mods = held_mods();
                 self.engine.resume();
-            } else if !on && !self.keyboard.is_null() {
-                UnhookWindowsHookEx(self.mouse);
-                UnhookWindowsHookEx(self.keyboard);
-                self.keyboard = null_mut();
-                self.mouse = null_mut();
             }
         }
     }
