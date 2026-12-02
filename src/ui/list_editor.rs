@@ -12,7 +12,7 @@ use windows_sys::core::{BOOL, w};
 
 use crate::data::exclude;
 use crate::data::macros::{self, Macro};
-use crate::sys::{file_name, process, wide};
+use crate::sys::{process, wide};
 use crate::ui::settings;
 use crate::ui::window::{self, Class, Ctl, Win, send};
 
@@ -192,12 +192,7 @@ fn read_entry(kind: Kind) -> Option<(String, String)> {
             Some((m.line(), m.key)) // viết lại cho đều một kiểu
         }
         Kind::Exclude => {
-            let name = file_name(text); // dán cả đường dẫn: bộ gõ chỉ so tên file
-            if name.is_empty() {
-                return None;
-            }
-            let has_ext = name.len() > 4 && name.to_lowercase().ends_with(".exe");
-            let name = if has_ext { name.to_owned() } else { format!("{name}.exe") }; // "abc" là abc.exe
+            let name = exclude::normalize(text)?;
             Some((name.clone(), name))
         }
     }
