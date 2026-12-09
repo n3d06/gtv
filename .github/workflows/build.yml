@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Commit chỉ sửa ghi chú phát hành thì để lần chạy của tag build: bộ lọc đường dẫn không áp dụng cho tag.
+    paths-ignore: ['.github/release-notes.md']
   pull_request:
   workflow_dispatch:
 
