@@ -73,7 +73,7 @@ impl Host for System {
         }
     }
 
-    fn types_digit(&self, vk: u16, w: HWND) -> bool {
+    fn types_ascii(&self, vk: u16, w: HWND) -> bool {
         unsafe {
             let hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, null_mut()));
             MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, hkl) & 0x7FFF_FFFF == vk as u32

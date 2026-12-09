@@ -119,8 +119,8 @@ pub trait Host {
     fn pending(&self) -> bool;
     fn push(&mut self, r: Req) -> bool;
     fn window(&self, w: HWND) -> Window;
-    /// Phím số hàng trên có ra đúng chữ số không (AZERTY ra é, è, à khi không giữ Shift).
-    fn types_digit(&self, vk: u16, w: HWND) -> bool;
+    /// Phím có ra đúng chữ, số của mã phím không: AZERTY ra é, è, à ở hàng số, bàn phím tiếng Nga ra chữ Kirin.
+    fn types_ascii(&self, vk: u16, w: HWND) -> bool;
     fn expand(&self, word: &str) -> Option<String>;
 }
 
@@ -340,14 +340,14 @@ impl<H: Host> Engine<H> {
             None
         } else if vk == VK_BACK {
             self.tx.backspace()
-        } else if (VK_A..=VK_Z).contains(&vk) {
+        } else if (VK_A..=VK_Z).contains(&vk) && self.host.types_ascii(vk, fg) {
             // Caps Lock có thể đổi mà hook không thấy: đọc lại, trừ khi còn phím chờ phát lại.
             if !self.host.pending() {
                 self.caps = self.host.caps_lock();
             }
             let c = vk as u8 as char;
             self.tx.key(if shift ^ self.caps { c } else { c.to_ascii_lowercase() })
-        } else if self.tx.vni && (VK_0..=VK_9).contains(&vk) && !shift && self.host.types_digit(vk, fg) {
+        } else if self.tx.vni && (VK_0..=VK_9).contains(&vk) && !shift && self.host.types_ascii(vk, fg) {
             self.tx.key(vk as u8 as char)
         } else if self.expand_macro(k) {
             return true;
@@ -383,6 +383,7 @@ mod tests {
         pending: bool,
         replays: usize,
         win: Window,
+        non_latin: bool,
     }
 
     impl Fake {
@@ -429,8 +430,8 @@ mod tests {
         fn window(&self, _: HWND) -> Window {
             self.win
         }
-        fn types_digit(&self, _: u16, _: HWND) -> bool {
-            true
+        fn types_ascii(&self, _: u16, _: HWND) -> bool {
+            !self.non_latin
         }
         fn expand(&self, word: &str) -> Option<String> {
             match word {
@@ -653,6 +654,18 @@ mod tests {
         t.0.host.win = Window { blocked: true, ..Window::default() };
         t.0.resume();
         assert_eq!(t.fresh().typ("as").field(), "as", "cửa sổ admin: không gõ dấu");
+    }
+
+    #[test]
+    fn non_latin_layout() {
+        let mut t = T::new();
+        t.0.host.non_latin = true;
+        assert_eq!(t.fresh().typ("as").field(), "as", "bàn phím tiếng Nga: không gõ dấu");
+        t.fresh().0.host.non_latin = false;
+        t.typ("a").0.host.non_latin = true;
+        assert_eq!(t.typ("s").field(), "as", "đổi bàn phím giữa từ: không đặt dấu vào chữ cũ");
+        t.0.host.non_latin = false;
+        assert_eq!(t.fresh().typ("as").field(), "á");
     }
 
     #[test]
