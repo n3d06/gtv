@@ -40,7 +40,8 @@ Name: "vi"; MessagesFile: "Vietnamese.isl"
 Name: "autostart"; Description: "Khởi động cùng Windows"; Check: IsNewInstall
 
 [Files]
-Source: "..\build\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+; Phiên khác còn chạy app thì thay file khi khởi động lại, không tắt app của người khác.
+Source: "..\build\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion restartreplace uninsrestartdelete
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -52,12 +53,17 @@ Root: HKCU; Subkey: "Software\{#AppName}"; ValueType: none; Flags: uninsdeleteke
 [Run]
 ; Cài bằng tài khoản admin khác thì HKCU là của admin: ghi bằng tài khoản gốc.
 Filename: "{sys}\reg.exe"; Parameters: "add ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v {#AppName} /t REG_SZ /d ""\""{app}\{#AppExe}\"" --autostart"" /f"; Flags: runhidden runasoriginaluser; Tasks: autostart; Check: not HasAdminTask
-Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: WasRunning
+; Đang chạy quyền admin thì mở lại bằng quyền admin, vẫn với tài khoản gốc.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: WasRunning and not WasElevated
+Filename: "{app}\{#AppExe}"; Verb: "runas"; Flags: nowait shellexec runasoriginaluser; Check: WasRunning and WasElevated
 Filename: "{app}\{#AppExe}"; Description: "Chạy {#AppName}"; Flags: nowait postinstall skipifsilent; Check: not WasRunning
 
 [Code]
 var
-  Running: Boolean;
+  Running, Elevated: Boolean;
+
+function GetWindowThreadProcessId(Wnd: HWND; var ProcessId: Cardinal): Cardinal;
+  external 'GetWindowThreadProcessId@user32.dll stdcall';
 
 function IsNewInstall(): Boolean;
 begin
@@ -67,6 +73,11 @@ end;
 function WasRunning(): Boolean;
 begin
   Result := Running;
+end;
+
+function WasElevated(): Boolean;
+begin
+  Result := Elevated;
 end;
 
 { Cờ có thể còn sót khi task đã bị xóa tay, nên hỏi lại Task Scheduler. }
@@ -84,15 +95,27 @@ begin
   Result := FindWindowByClassName('GotiengvietTray') <> 0;
 end;
 
+{ Theo PID của cửa sổ khay: taskkill /IM chạy quyền admin tắt cả app của người dùng khác. }
 procedure StopApp();
 var
+  pid: Cardinal;
   rc: Integer;
+  taskkill, args: String;
 begin
   if not IsRunning() then Exit;
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#AppExe} /F', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  pid := 0;
+  GetWindowThreadProcessId(FindWindowByClassName('GotiengvietTray'), pid);
+  taskkill := ExpandConstant('{sys}\taskkill.exe');
+  args := '/PID ' + IntToStr(pid) + ' /F';
+  { Tài khoản gốc không tắt được thì app đang chạy quyền admin. }
+  if IsUninstaller() then
+    Exec(taskkill, args, '', SW_HIDE, ewWaitUntilTerminated, rc)
+  else
+    ExecAsOriginalUser(taskkill, args, '', SW_HIDE, ewWaitUntilTerminated, rc);
   Sleep(300);
-  if IsRunning() then
-    ShellExec('runas', ExpandConstant('{sys}\taskkill.exe'), '/IM {#AppExe} /F', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  Elevated := IsRunning();
+  if Elevated then
+    ShellExec('runas', taskkill, args, '', SW_HIDE, ewWaitUntilTerminated, rc);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

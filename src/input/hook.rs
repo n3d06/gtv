@@ -131,11 +131,12 @@ impl State {
     /// Luôn cài mới: Windows có thể đã lặng lẽ gỡ hook chạy quá giờ.
     fn install(&mut self, on: bool) {
         unsafe {
-            if !self.keyboard.is_null() {
-                UnhookWindowsHookEx(self.mouse);
-                UnhookWindowsHookEx(self.keyboard);
-                self.keyboard = null_mut();
-                self.mouse = null_mut();
+            // Gỡ từng hook: cài lại có thể chỉ được một trong hai.
+            for h in [&mut self.keyboard, &mut self.mouse] {
+                if !h.is_null() {
+                    UnhookWindowsHookEx(*h);
+                    *h = null_mut();
+                }
             }
             if on {
                 let module = GetModuleHandleW(std::ptr::null());
