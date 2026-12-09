@@ -166,14 +166,21 @@ impl Telex {
         Some(if new_style && !self.old_style { ns + 1 } else { ns })
     }
 
+    /// "ươ" luôn có âm cuối: đứng cuối từ thì là "uơ" (thuở, huơ), gõ tiếp mới thành "ươ".
+    fn open_uo(&self) -> bool {
+        matches!(self.ch[..], [.., Ch { c: b'u', mark: Mark::Horn, .. }, Ch { c: b'o', mark: Mark::Horn, .. }])
+    }
+
     pub fn render(&self) -> Vec<char> {
         let (ns, ne, _) = self.parse();
         let tp = if self.tone > 0 { self.tone_pos(ns, ne) } else { None };
+        let plain_u = if self.open_uo() { Some(self.ch.len() - 2) } else { None };
         self.ch
             .iter()
             .enumerate()
-            .map(|(i, x)| {
-                let c = match vowel_index(x) {
+            .map(|(i, &x)| {
+                let x = if plain_u == Some(i) { Ch { mark: Mark::None, ..x } } else { x };
+                let c = match vowel_index(&x) {
                     Some(v) => VOWELS[v].chars().nth(if tp == Some(i) { self.tone } else { 0 }).unwrap(),
                     None if x.c == b'd' && x.mark == Mark::Stroke => 'đ',
                     None => x.c as char,
@@ -400,6 +407,10 @@ impl Telex {
         if self.tone > 0 && self.tone_pos(ns, ne) == Some(self.ch.len() - 1) {
             self.tone = 0;
         }
+        if self.open_uo() {
+            let u = self.ch.len() - 2;
+            self.ch[u].mark = Mark::None; // xóa "ơ" của "uơ" thì còn "u", không phải "ư"
+        }
         self.ch.pop();
         let (ns, ne, _) = self.parse();
         if ne == ns {
@@ -533,6 +544,12 @@ mod tests {
                 ("hueej", "huệ"),
                 ("dduwowng", "đương"),
                 ("duowng", "dương"),
+                ("thuowr", "thuở"),
+                ("huow", "huơ"),
+                ("huoww", "huow"),
+                ("thuowng", "thương"),
+                ("thuowr<", "thu"),
+                ("thuowng<<r", "thuở"),
                 ("buwowms", "bướm"),
                 ("ruwowuj", "rượu"),
                 ("khuyas", "khuýa"),
@@ -660,6 +677,8 @@ mod tests {
                 ("muo76", "muô"),
                 ("muo76n1", "muốn"),
                 ("u7o6", "uô"),
+                ("thuo73", "thuở"),
+                ("thuo7ng", "thương"),
             ],
             || Telex { vni: true, ..Telex::new() },
         );

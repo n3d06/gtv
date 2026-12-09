@@ -15,10 +15,11 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::{BOOL, PCWSTR, w};
 
-use crate::sys::{registry, wide};
+use crate::sys::{class_of, registry, wide};
 
 pub const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
 const IDI_APP: PCWSTR = 1 as PCWSTR;
+pub const PERSONALIZE: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
 
 pub struct Palette {
     pub bg: COLORREF,
@@ -90,8 +91,7 @@ pub fn bg_brush() -> HBRUSH {
 }
 
 fn load_theme() {
-    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
-    let dark = registry::get_dword(key, w!("AppsUseLightTheme")) == Some(0);
+    let dark = registry::get_dword(PERSONALIZE, w!("AppsUseLightTheme")) == Some(0);
     if !BG.get().is_null() && IS_DARK.load(Relaxed) == dark {
         return;
     }
@@ -116,12 +116,6 @@ pub fn text_of(h: HWND) -> String {
 
 pub fn set_text(h: HWND, s: &str) {
     unsafe { SetWindowTextW(h, wide(s).as_ptr()) };
-}
-
-pub fn class_of(h: HWND) -> String {
-    let mut buf = [0u16; 32];
-    let n = unsafe { GetClassNameW(h, buf.as_mut_ptr(), buf.len() as i32) } as usize;
-    String::from_utf16_lossy(&buf[..n])
 }
 
 pub fn list_header(lv: HWND) -> HWND {
@@ -155,6 +149,10 @@ pub struct Ctl {
     pub style: u32,
     pub id: i32,
     pub rect: [i32; 4],
+}
+
+pub const fn ctl(class: Class, text: &'static str, style: u32, id: i32, rect: [i32; 4]) -> Ctl {
+    Ctl { class, text, style, id, rect }
 }
 
 pub struct Win {

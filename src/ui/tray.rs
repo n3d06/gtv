@@ -49,9 +49,9 @@ static EXCLUDED: AtomicBool = AtomicBool::new(false);
 static AUTO_CHECK: AtomicBool = AtomicBool::new(false);
 static NOTIFIED: Mutex<String> = Mutex::new(String::new());
 
-const HOTKEY: windows_sys::core::PCWSTR = w!("Hotkey");
-const SOUND_VALUE: windows_sys::core::PCWSTR = w!("Sound");
-const OPTIONS: windows_sys::core::PCWSTR = w!("Options");
+const HOTKEY: PCWSTR = w!("Hotkey");
+const SOUND_VALUE: PCWSTR = w!("Sound");
+const OPTIONS: PCWSTR = w!("Options");
 
 fn wnd() -> HWND {
     WND.get()
@@ -149,8 +149,7 @@ fn make_icon(letter: char, rgb: u32) -> HICON {
 }
 
 fn taskbar_is_light() -> bool {
-    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
-    registry::get_dword(key, w!("SystemUsesLightTheme")).is_some_and(|v| v != 0)
+    registry::get_dword(window::PERSONALIZE, w!("SystemUsesLightTheme")).is_some_and(|v| v != 0)
 }
 
 fn make_icons() {

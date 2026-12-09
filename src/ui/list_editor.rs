@@ -10,7 +10,7 @@ use crate::data::exclude;
 use crate::data::macros::{self, Macro};
 use crate::sys::{process, wide};
 use crate::ui::settings;
-use crate::ui::window::{self, Class, Ctl, Win, send};
+use crate::ui::window::{self, Class, Ctl, Win, ctl, send};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -29,10 +29,6 @@ const GROUP: u32 = WS_GROUP | WS_TABSTOP;
 const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
 const ADD: u32 = BS_DEFPUSHBUTTON as u32 | GROUP;
 const LIST: u32 = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | GROUP;
-
-const fn ctl(class: Class, text: &'static str, style: u32, id: i32, rect: [i32; 4]) -> Ctl {
-    Ctl { class, text, style, id, rect }
-}
 
 static EXCLUDE_CTLS: [Ctl; 6] = [
     ctl(Class::Static, "Chọn app đang mở hoặc gõ tên file exe:", SS_LEFT, ID_LABEL, [12, 12, 356, 20]),

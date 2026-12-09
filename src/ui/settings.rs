@@ -16,7 +16,7 @@ use crate::input::engine::{
 };
 use crate::sys::update::{self, State};
 use crate::sys::{autostart, process, wide};
-use crate::ui::window::{self, Class, Ctl, Win, pal};
+use crate::ui::window::{self, Class, Ctl, Win, ctl, pal};
 use crate::ui::{list_editor, tray};
 
 const ID_CLOSE: i32 = IDOK;
@@ -43,10 +43,6 @@ const CHECK: u32 = BS_CHECKBOX as u32 | GROUP;
 const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
 const RADIO: u32 = BS_AUTORADIOBUTTON as u32;
 const LABEL: u32 = SS_LEFT | SS_CENTERIMAGE | WS_GROUP;
-
-const fn ctl(class: Class, text: &'static str, style: u32, id: i32, rect: [i32; 4]) -> Ctl {
-    Ctl { class, text, style, id, rect }
-}
 
 static CTLS: [Ctl; 22] = [
     ctl(Class::Button, "Đóng", BS_DEFPUSHBUTTON as u32 | GROUP, ID_CLOSE, [378, 14, 122, 30]),

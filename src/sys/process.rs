@@ -7,10 +7,10 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW, GetWindowThreadProcessId};
+use windows_sys::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetWindowThreadProcessId};
 use windows_sys::core::BOOL;
 
-use crate::sys::file_name;
+use crate::sys::{class_of, file_name};
 
 pub struct Process(HANDLE);
 
@@ -75,9 +75,7 @@ extern "system" fn find_app_child(w: HWND, lp: LPARAM) -> BOOL {
 pub fn window_pid(w: HWND) -> u32 {
     let mut pids = [0u32; 2];
     unsafe { GetWindowThreadProcessId(w, &mut pids[0]) };
-    let mut cls = [0u16; 32];
-    let n = unsafe { GetClassNameW(w, cls.as_mut_ptr(), cls.len() as i32) } as usize;
-    if String::from_utf16_lossy(&cls[..n]) == "ApplicationFrameWindow" {
+    if class_of(w) == "ApplicationFrameWindow" {
         unsafe { EnumChildWindows(w, Some(find_app_child), (&raw mut pids) as LPARAM) };
         if pids[1] != 0 {
             return pids[1];
