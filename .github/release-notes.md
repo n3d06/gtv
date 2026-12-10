@@ -1,10 +1,10 @@
 Bộ gõ tiếng Việt cho Windows 10/11.
 
 **Sửa**
-- **Gõ được "thuở", "huơ"**: trước đây `thuowr` ra "thưở", `huow` ra "hươ". "Người", "tươi", "thương" vẫn gõ như cũ.
-- Đang dùng bàn phím tiếng Nga, Hy Lạp… mà quên tắt bộ gõ thì chữ không còn bị đổi sai (ví dụ "ф" thành "á").
-- Cập nhật lúc bộ gõ đang chạy quyền admin: cài xong bộ gõ mở lại với quyền admin (Windows hỏi UAC), thay vì chạy quyền thường tới lần đăng nhập sau.
-- Cài cho mọi người dùng: bản cài chỉ tắt bộ gõ của bạn, không tắt của người dùng khác đang đăng nhập. Nếu họ vẫn đang chạy bộ gõ thì file được thay khi khởi động lại máy.
+- Xóa lùi sau "ươ" không còn đổi chữ phía trước: xóa chữ cuối của "người" giờ ra "ngườ", không còn ra "nguờ" như ở bản beta.11.
+- Thêm mũ cho "ươ" ra "uô" như VNI: `muowno` ra "muôn", không còn ra "mưôn".
+- Bấm "Chạy với quyền admin" không còn làm bảng điều khiển biến mất: bộ gõ mở lại bảng sau khi chuyển quyền.
+- Sửa danh sách gõ tắt hoặc app loại trừ bằng Notepad lúc cửa sổ danh sách đang mở: cửa sổ nạp lại file, lần Thêm, Xóa sau không ghi đè phần đã sửa.
 
 **Cài**
 - `gotiengviet-{version}-setup.exe`: bản cài. Mặc định cài cho riêng bạn, không cần quyền admin.
