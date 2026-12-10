@@ -9,8 +9,8 @@ use windows_sys::core::{BOOL, w};
 use crate::data::exclude;
 use crate::data::macros::{self, Macro};
 use crate::sys::{process, wide};
-use crate::ui::settings;
 use crate::ui::window::{self, Class, Ctl, Win, ctl, send};
+use crate::ui::{settings, tray};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -281,7 +281,22 @@ fn fill(kind: Kind) {
     size_column(win(kind));
 }
 
+/// File bị sửa ngoài app: nạp lại để lần lưu sau không ghi đè phần đã sửa.
+pub fn reload(kind: Kind) {
+    if win(kind).is_open() {
+        load_rows(kind);
+        size_column(win(kind));
+        if kind == Kind::Macro {
+            update_add_label(kind);
+        }
+    }
+}
+
 fn proc(kind: Kind, w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // Quay lại từ trình sửa file thì nạp lại ngay, không chờ nhịp 3 giây.
+    if msg == WM_ACTIVATE && wp & 0xFFFF != WA_INACTIVE as usize {
+        tray::reload_files();
+    }
     if let Some(r) = win(kind).handle(msg, wp, lp) {
         return r;
     }

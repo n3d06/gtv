@@ -166,21 +166,14 @@ impl Telex {
         Some(if new_style && !self.old_style { ns + 1 } else { ns })
     }
 
-    /// "ươ" luôn có âm cuối: đứng cuối từ thì là "uơ" (thuở, huơ), gõ tiếp mới thành "ươ".
-    fn open_uo(&self) -> bool {
-        matches!(self.ch[..], [.., Ch { c: b'u', mark: Mark::Horn, .. }, Ch { c: b'o', mark: Mark::Horn, .. }])
-    }
-
     pub fn render(&self) -> Vec<char> {
         let (ns, ne, _) = self.parse();
         let tp = if self.tone > 0 { self.tone_pos(ns, ne) } else { None };
-        let plain_u = if self.open_uo() { Some(self.ch.len() - 2) } else { None };
         self.ch
             .iter()
             .enumerate()
-            .map(|(i, &x)| {
-                let x = if plain_u == Some(i) { Ch { mark: Mark::None, ..x } } else { x };
-                let c = match vowel_index(&x) {
+            .map(|(i, x)| {
+                let c = match vowel_index(x) {
                     Some(v) => VOWELS[v].chars().nth(if tp == Some(i) { self.tone } else { 0 }).unwrap(),
                     None if x.c == b'd' && x.mark == Mark::Stroke => 'đ',
                     None => x.c as char,
@@ -192,6 +185,17 @@ impl Telex {
 
     fn append(&mut self, c: u8, up: bool) {
         self.ch.push(Ch { c, mark: Mark::None, up, from_w: false });
+        // Gõ tiếp sau "uơ" thì thành "ươ": thuơ + ng → thương.
+        let n = self.ch.len();
+        if n >= 3
+            && matches!(
+                self.ch[n - 3..n - 1],
+                [Ch { c: b'u', mark: Mark::None, .. }, Ch { c: b'o', mark: Mark::Horn, .. }]
+            )
+            && n - 3 >= self.parse().0
+        {
+            self.ch[n - 3].mark = Mark::Horn;
+        }
     }
 
     fn tone_of(&self, c: u8) -> usize {
@@ -220,14 +224,27 @@ impl Telex {
         let Some(i) = (ns + 1..ne).find(|&i| self.ch[i - 1].c == b'u' && self.ch[i].c == b'o') else {
             return false;
         };
-        let both = self.ch[i - 1].mark == Mark::Horn && self.ch[i].mark == Mark::Horn;
-        let mark = if both { Mark::None } else { Mark::Horn };
-        self.ch[i - 1].mark = mark;
-        self.ch[i].mark = mark;
-        if both {
+        // "ươ" luôn có âm cuối: đứng cuối từ thì chỉ "o" có móc (thuở, huơ), append() thêm cho "u" khi gõ tiếp.
+        let open = i + 1 == self.ch.len();
+        if self.ch[i].mark == Mark::Horn && (open || self.ch[i - 1].mark == Mark::Horn) {
+            self.ch[i - 1].mark = Mark::None;
+            self.ch[i].mark = Mark::None;
             self.append(c, up);
+        } else {
+            self.ch[i].mark = Mark::Horn;
+            if !open {
+                self.ch[i - 1].mark = Mark::Horn;
+            }
         }
         true
+    }
+
+    /// "ươ" thêm mũ thì thành "uô".
+    fn circ_at(&mut self, ns: usize, i: usize, c: u8, up: bool) -> bool {
+        if self.ch[i].c == b'o' && i > ns && self.ch[i - 1].c == b'u' && self.ch[i - 1].mark == Mark::Horn {
+            self.ch[i - 1].mark = Mark::None;
+        }
+        self.toggle_mark(i, Mark::Circ, c, up)
     }
 
     fn circ(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
@@ -235,16 +252,7 @@ impl Telex {
         if ne == self.ch.len() && ne - ns < 3 && in_set(self.ch[ns..ne].iter().map(|x| x.c).chain([c]), NUCLEI) {
             return false;
         }
-        let Some(i) = (ns..ne).rev().find(|&i| self.ch[i].c == c) else {
-            return false;
-        };
-        if self.ch[i].mark == Mark::Circ {
-            self.ch[i].mark = Mark::None;
-            self.append(c, up);
-        } else {
-            self.ch[i].mark = Mark::Circ;
-        }
-        true
+        (ns..ne).rev().find(|&i| self.ch[i].c == c).is_some_and(|i| self.circ_at(ns, i, c, up))
     }
 
     fn w_target(&self, ns: usize, ne: usize) -> Option<usize> {
@@ -284,15 +292,10 @@ impl Telex {
     fn vni_key(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
         match c {
             b'0' => self.clear_tone(),
-            b'6' => {
-                let Some(i) = (ns..ne).rev().find(|&i| matches!(self.ch[i].c, b'a' | b'e' | b'o')) else {
-                    return false;
-                };
-                if self.ch[i].c == b'o' && i > ns && self.ch[i - 1].c == b'u' && self.ch[i - 1].mark == Mark::Horn {
-                    self.ch[i - 1].mark = Mark::None; // ươ6 → uô
-                }
-                self.toggle_mark(i, Mark::Circ, c, up)
-            }
+            b'6' => (ns..ne)
+                .rev()
+                .find(|&i| matches!(self.ch[i].c, b'a' | b'e' | b'o'))
+                .is_some_and(|i| self.circ_at(ns, i, c, up)),
             b'7' => {
                 self.horn_pair(ns, ne, c, up)
                     || (ns..ne)
@@ -406,10 +409,6 @@ impl Telex {
         let (ns, ne, _) = self.parse();
         if self.tone > 0 && self.tone_pos(ns, ne) == Some(self.ch.len() - 1) {
             self.tone = 0;
-        }
-        if self.open_uo() {
-            let u = self.ch.len() - 2;
-            self.ch[u].mark = Mark::None; // xóa "ơ" của "uơ" thì còn "u", không phải "ư"
         }
         self.ch.pop();
         let (ns, ne, _) = self.parse();
@@ -549,7 +548,8 @@ mod tests {
                 ("huoww", "huow"),
                 ("thuowng", "thương"),
                 ("thuowr<", "thu"),
-                ("thuowng<<r", "thuở"),
+                ("nguowif<", "ngườ"),
+                ("muowno", "muôn"),
                 ("buwowms", "bướm"),
                 ("ruwowuj", "rượu"),
                 ("khuyas", "khuýa"),
@@ -677,6 +677,7 @@ mod tests {
                 ("muo76", "muô"),
                 ("muo76n1", "muốn"),
                 ("u7o6", "uô"),
+                ("muo7n6", "muôn"),
                 ("thuo73", "thuở"),
                 ("thuo7ng", "thương"),
             ],

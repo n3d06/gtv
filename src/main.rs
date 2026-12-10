@@ -71,7 +71,8 @@ fn main() {
     log::init(logging);
     unsafe { SetConsoleCtrlHandler(Some(on_ctrl), 1) };
 
-    if !single_instance(!logging && !has(autostart::AUTOSTART_ARG)) {
+    let manual = !logging && !has(autostart::AUTOSTART_ARG);
+    if !single_instance(manual) {
         log!("gotiengviet đang chạy rồi (xem icon dưới khay).");
         std::process::exit(4);
     }
@@ -89,7 +90,7 @@ fn main() {
         selftest::run()
     } else {
         log!("Đang chạy. Thoát bằng menu icon khay hoặc Ctrl+C.");
-        if !tray::run() {
+        if !tray::run(manual) {
             run_messages();
         }
         0

@@ -21,6 +21,7 @@ use crate::input::hook;
 use crate::sys::registry::{self, APP_KEY};
 use crate::sys::update::{self, State, WM_GTV_UPDATE};
 use crate::sys::{autostart, process, wide, windows_dir};
+use crate::ui::list_editor::{self, Kind};
 use crate::ui::settings;
 use crate::ui::window::{self, Slot};
 
@@ -52,6 +53,7 @@ static NOTIFIED: Mutex<String> = Mutex::new(String::new());
 const HOTKEY: PCWSTR = w!("Hotkey");
 const SOUND_VALUE: PCWSTR = w!("Sound");
 const OPTIONS: PCWSTR = w!("Options");
+const REOPEN_SETTINGS: PCWSTR = w!("ReopenSettings");
 
 fn wnd() -> HWND {
     WND.get()
@@ -256,6 +258,9 @@ pub fn set_options(opts: u32) {
 
 pub fn switch_admin() {
     SWITCHING.store(true, Relaxed);
+    // Bản mới mở lại bảng điều khiển. Báo qua registry vì chạy qua explorer thì không truyền được tham số.
+    registry::set_dword(APP_KEY, REOPEN_SETTINGS, 1);
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     let ok = if process::is_elevated() {
         autostart::before_unelevate();
         autostart::relaunch_normal()
@@ -265,6 +270,7 @@ pub fn switch_admin() {
     if ok {
         quit();
     } else {
+        registry::delete(APP_KEY, REOPEN_SETTINGS);
         SWITCHING.store(false, Relaxed);
     }
 }
@@ -296,6 +302,22 @@ fn check_foreground() {
     hook::pause(ex);
     if EXCLUDED.swap(ex, Relaxed) != ex {
         update_icon(NIM_MODIFY);
+    }
+}
+
+/// Nạp lại file danh sách bị sửa ngoài app, cả trong cửa sổ danh sách đang mở để lần lưu sau không ghi đè.
+pub fn reload_files() {
+    let ex = exclude::reload_if_changed();
+    let mac = macros::reload_if_changed();
+    if ex {
+        list_editor::reload(Kind::Exclude);
+        check_foreground();
+    }
+    if mac {
+        list_editor::reload(Kind::Macro);
+    }
+    if ex || mac {
+        settings::refresh();
     }
 }
 
@@ -402,15 +424,7 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             update_icon(NIM_MODIFY);
         }
         WM_TIMER => match wp {
-            TIMER_FILES => {
-                let ex = exclude::reload_if_changed();
-                if macros::reload_if_changed() | ex {
-                    settings::refresh();
-                }
-                if ex {
-                    check_foreground();
-                }
-            }
+            TIMER_FILES => reload_files(),
             TIMER_ICON => add_icon(),
             TIMER_UPDATE => {
                 unsafe { SetTimer(w, TIMER_UPDATE, UPDATE_PERIOD_MS, None) };
@@ -438,7 +452,7 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
     0
 }
 
-pub fn run() -> bool {
+pub fn run(manual: bool) -> bool {
     autostart::on_start();
     load_settings();
     make_icons();
@@ -487,6 +501,11 @@ pub fn run() -> bool {
             WINEVENT_OUTOFCONTEXT,
         );
         check_foreground();
+        let reopen = registry::exists(APP_KEY, REOPEN_SETTINGS);
+        registry::delete(APP_KEY, REOPEN_SETTINGS);
+        if reopen && manual {
+            settings::show();
+        }
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
