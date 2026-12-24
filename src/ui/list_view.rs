@@ -1,5 +1,3 @@
-//! Các lệnh cho danh sách SysListView32, dùng chung cho bảng gõ tắt và danh sách loại trừ.
-
 use windows_sys::Win32::Foundation::{HWND, LPARAM};
 use windows_sys::Win32::UI::Controls::*;
 
@@ -24,7 +22,6 @@ pub fn init(lv: HWND, columns: &[&str]) {
     }
 }
 
-/// Cột cuối rộng hết phần còn lại.
 pub fn fill_last_column(lv: HWND, column: usize) {
     send(lv, LVM_SETCOLUMNWIDTH, column, LVSCW_AUTOSIZE_USEHEADER as LPARAM);
 }
@@ -57,11 +54,10 @@ pub fn text(lv: HWND, row: usize) -> String {
         if n + 1 < buf.len() {
             return String::from_utf16_lossy(&buf[..n]);
         }
-        buf.resize(buf.len() * 2, 0); // đầy bộ đệm thì có thể bị cắt
+        buf.resize(buf.len() * 2, 0);
     }
 }
 
-/// Các dòng đang chọn, từ dưới lên để xóa dần không lệch số thứ tự.
 pub fn selected(lv: HWND) -> Vec<usize> {
     let on = |&i: &usize| send(lv, LVM_GETITEMSTATE, i, LVIS_SELECTED as LPARAM) as u32 & LVIS_SELECTED != 0;
     (0..count(lv)).rev().filter(on).collect()

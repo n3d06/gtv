@@ -1,6 +1,3 @@
-//! Theme vẽ chữ khung nhóm, và chữ ô chọn khi nền tối, màu đen bất kể WM_CTLCOLOR*, nên tự vẽ.
-//! Mục nào bộ gõ chưa làm được thì để mờ, trạng thái đánh dấu nói đúng cách nó đang chạy.
-
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -29,7 +26,6 @@ const ID_SAVE: i32 = 12;
 const ID_CHARSET: i32 = 13;
 const ID_METHOD: i32 = 14;
 
-// Từ đây trở đi là các mục tự vẽ.
 const ID_DRAWN: i32 = 20;
 const ID_HOME: i32 = 20;
 const ID_TAB: i32 = 21;
@@ -53,7 +49,7 @@ const ID_HK_KEY: i32 = 204;
 const ID_RESTORE_KEY: i32 = 208;
 const ID_RESTORE_MOD: i32 = 214;
 const ID_FUNC_MOD: i32 = 210;
-const ID_FUNC: i32 = 220; // ID_FUNC + 1 là F1
+const ID_FUNC: i32 = 220;
 const ID_FUNC_CHARSET: i32 = 240;
 const ID_ADMIN: i32 = 300;
 const ID_AUTOSTART: i32 = 301;
@@ -79,7 +75,6 @@ const fn check(text: &'static str, id: i32, x: i32, y: i32, w: i32) -> Ctl {
     ctl(Class::Button, text, CHECK, id, [x, y, w, 20])
 }
 
-/// Mục chưa làm được.
 const fn off(text: &'static str, id: i32, x: i32, y: i32, w: i32) -> Ctl {
     ctl(Class::Button, text, CHECK | OFF, id, [x, y, w, 20])
 }
@@ -164,7 +159,6 @@ static CTLS: [Ctl; 69] = [
 ];
 
 const PAGE: [i32; 4] = [13, 136, 498, 222];
-/// Khung con trong từng tab.
 const FRAMES: [[i32; 4]; 3] = [[19, 304, 483, 46], [25, 216, 471, 135], [18, 304, 485, 45]];
 
 static WIN: Win = Win::new(&CTLS, (525, 414), None).with(WS_MINIMIZEBOX | WS_CLIPCHILDREN, 13);
@@ -218,7 +212,6 @@ const OPTS: [(i32, u32, bool); 15] = [
     (ID_AUTO_UPDATE, OPT_AUTO_UPDATE, true),
 ];
 
-/// Kiểu gõ theo thứ tự trong hộp chọn, tên như EVKey: "Telex" là gõ w thành ư.
 const METHODS: [(&str, u32); 3] = [("Telex", OPT_W_ALONE), ("VNI", OPT_VNI), ("Telex đơn giản", 0)];
 
 pub fn hwnd() -> HWND {
@@ -229,7 +222,6 @@ pub fn is_open() -> bool {
     WIN.is_open()
 }
 
-/// Thứ tự trong METHODS của kiểu gõ đang dùng.
 pub fn method() -> usize {
     match SETTINGS.options() & (OPT_VNI | OPT_W_ALONE) {
         0 => 2,
@@ -321,7 +313,6 @@ fn focus_visible(cd: &NMCUSTOMDRAW) -> bool {
     cd.uItemState & CDIS_FOCUS != 0 && window::send(cd.hdr.hwndFrom, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0
 }
 
-/// Tab đang chọn cao hơn và liền với trang bên dưới; cạnh dưới của tab khác là cạnh trên của trang.
 fn draw_tab(cd: &NMCUSTOMDRAW) {
     let h = cd.hdr.hwndFrom;
     let i = cd.hdr.idFrom as i32 - ID_TAB;
@@ -404,7 +395,6 @@ fn draw_item(cd: &NMCUSTOMDRAW) -> LRESULT {
     if !window::dark() {
         return CDRF_DODEFAULT as LRESULT;
     }
-    // Nền tối: ô chọn vẫn là hình của theme Windows, chỉ tự vẽ chữ vì theme luôn vẽ chữ đen.
     let h = cd.hdr.hwndFrom;
     let st = cd.uItemState;
     let disabled = st & CDIS_DISABLED != 0;
@@ -453,7 +443,6 @@ fn draw_item(cd: &NMCUSTOMDRAW) -> LRESULT {
     CDRF_SKIPDEFAULT as LRESULT
 }
 
-/// Tổ hợp không dùng được (chỉ một phím bổ trợ) thì giữ tổ hợp cũ.
 fn change_hotkey(hk: u32) {
     if engine::hotkey_valid(hk) && hk != SETTINGS.restore() {
         tray::set_hotkey(hk);
@@ -463,7 +452,6 @@ fn change_hotkey(hk: u32) {
     refresh();
 }
 
-/// Nhận cả tổ hợp dở dang để bỏ tick hết là tắt; trùng phím chuyển thì không.
 fn change_restore(hk: u32) {
     if hk == SETTINGS.hotkey() {
         unsafe { MessageBeep(MB_ICONWARNING) };
@@ -473,7 +461,6 @@ fn change_restore(hk: u32) {
     refresh();
 }
 
-/// Ô phím chuyển, phím phục hồi: bấm phím nào nhận phím đó, Backspace để bỏ.
 extern "system" fn key_box_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, restore: usize) -> LRESULT {
     match msg {
         WM_KEYDOWN => {
@@ -488,7 +475,7 @@ extern "system" fn key_box_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: us
             } else {
                 return unsafe { DefSubclassProc(h, msg, wp, lp) };
             }
-            hook::pause(false); // bỏ từ đang gõ: phím sau không bị ghép dấu với phím này
+            hook::pause(false);
             0
         }
         WM_CHAR | WM_PASTE | WM_CONTEXTMENU => 0,
@@ -517,7 +504,7 @@ fn on_command(id: i32) {
         return refresh();
     }
     match id {
-        ID_CLOSE | IDCANCEL | ID_SAVE => return WIN.close(), // đổi mục nào đã lưu ngay mục đó
+        ID_CLOSE | IDCANCEL | ID_SAVE => return WIN.close(),
         ID_EXIT => return tray::quit(),
         ID_HOME => return update::open_home(),
         ID_ADMIN => return tray::switch_admin(),

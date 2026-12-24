@@ -36,7 +36,6 @@ impl ListFile {
             .unwrap_or_default()
     }
 
-    /// Ghi ra file .tmp rồi mới thay file cũ: mất điện giữa chừng thì file cũ vẫn nguyên.
     pub fn write(&mut self, header: &str, body: &str) -> bool {
         let Some(path) = &self.path else { return false };
         let tmp = path.with_extension("txt.tmp");
@@ -53,7 +52,7 @@ impl ListFile {
         if !ok {
             let _ = fs::remove_file(&tmp);
         }
-        self.changed(); // ghi nhận thời gian sửa mới, khỏi nạp lại lần nữa
+        self.changed();
         ok
     }
 }

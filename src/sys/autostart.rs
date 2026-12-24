@@ -32,7 +32,7 @@ fn known_folder(id: &GUID) -> Option<String> {
         let n = (0..).take_while(|&i| *p.add(i) != 0).count();
         String::from_utf16_lossy(std::slice::from_raw_parts(p, n))
     });
-    unsafe { CoTaskMemFree(p.cast()) }; // lỗi cũng phải giải phóng
+    unsafe { CoTaskMemFree(p.cast()) };
     dir
 }
 
@@ -47,7 +47,6 @@ fn protected_exe() -> Option<String> {
     exe_path().filter(|exe| inside(exe, &dirs))
 }
 
-/// "TENMAY\ten" lấy từ token, không qua biến môi trường USERNAME mà quyền thường sửa được.
 fn user_name() -> Option<String> {
     let mut buf = [0u16; 512];
     let mut n = buf.len() as u32;
@@ -66,7 +65,6 @@ fn run_key_set(on: bool) {
     }
 }
 
-/// Tự ghi cờ trong HKCU: quyền thường không đọc tin cậy được danh sách task.
 fn task_exists() -> bool {
     registry::get_dword(APP_KEY, ADMIN_TASK).is_some_and(|v| v != 0)
 }
@@ -191,12 +189,10 @@ pub fn relaunch_elevated() -> bool {
     exe_path().is_some_and(|p| shell(w!("runas"), &p, "", SW_SHOWNORMAL, false))
 }
 
-/// Giữ nguyên quyền đang có.
 pub fn relaunch_same() -> bool {
     exe_path().is_some_and(|p| shell(w!("open"), &p, "", SW_SHOWNORMAL, false))
 }
 
-/// Nhờ explorer.exe chạy exe để bản mới không thừa hưởng quyền admin.
 pub fn relaunch_normal() -> bool {
     exe_path()
         .is_some_and(|p| shell(w!("open"), &windows_dir("explorer.exe"), &format!("\"{p}\""), SW_SHOWNORMAL, false))

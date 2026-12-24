@@ -11,15 +11,12 @@ const HEADER: &str = "# Gõ tắt: mỗi dòng là chữ tắt rồi nội dung,
 #[derive(Clone, Debug, PartialEq)]
 pub struct Macro {
     pub key: String,
-    /// Xuống dòng là \n.
     pub value: String,
 }
 
-/// Dấu xuống dòng trong file của mình, và trong file của EVKey.
 const LINE_BREAKS: [char; 2] = ['⏎', '\u{FFFE}'];
 
 impl Macro {
-    /// Bộ gõ coi chữ số, dấu câu là hết từ: chữ tắt như k2 không bao giờ khớp.
     pub fn new(key: &str, value: &str) -> Option<Self> {
         let ok = !key.is_empty() && !value.is_empty() && key.chars().all(char::is_alphabetic);
         ok.then(|| Self { key: key.to_owned(), value: value.to_owned() })
@@ -37,7 +34,6 @@ fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
 }
 
-/// Dấu - chỉ ngăn cách khi đứng riêng, để nội dung như "-5 độ" giữ nguyên. File của EVKey ngăn cách bằng ||.
 pub fn parse_line(s: &str) -> Option<Macro> {
     let s = &s.trim_matches(is_blank).replace(LINE_BREAKS, "\n");
     if let Some(m) = s.split_once("||").and_then(|(k, v)| Macro::new(k, v)) {

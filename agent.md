@@ -1,0 +1,111 @@
+# gotiengviet: hướng dẫn cho người và agent sửa code
+
+Bộ gõ tiếng Việt cho Windows 10/11 (x64), viết bằng Rust, gọi thẳng Win32 qua `windows-sys`. Không dùng TSF, không dùng framework giao diện. Giao diện và cách hoạt động lấy EVKey 5.0.1 làm mẫu.
+
+## Lệnh thường dùng
+
+```powershell
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+.\build.bat
+```
+
+- `build.bat` chạy test, build release ra `build\gotiengviet.exe`, và tạo bản cài nếu máy có Inno Setup 6.
+- `gotiengviet.exe --log` in sự kiện phím ra console. `--selftest` gõ thử vào cửa sổ thật: nó chiếm bàn phím vài chục giây, và phải thoát bộ gõ đang chạy trước.
+- Mỗi lúc chỉ chạy được một bản. Mở bản thứ hai chỉ hiện bảng điều khiển của bản đầu.
+- Phát hành: sửa `.github/release-notes.md`, rồi đẩy tag `v*`. Tag có dấu `-` là bản thử. Số phiên bản lấy từ biến `GTV_VERSION`, không có thì là `0.0.0-dev`.
+
+## Đường đi của một phím
+
+```text
+Windows -> input/hook.rs -> input/engine.rs -> input/telex.rs
+                                 |
+                                 v
+                           input/emit.rs -> SendInput (hoặc input/clip.rs)
+```
+
+1. `hook.rs` nhận phím từ hook toàn hệ thống, bỏ qua phím do chính mình gửi (nhận ra bằng `MAGIC`).
+2. `engine.rs` xử lý phím tắt, gõ tắt, tự viết hoa, app loại trừ, rồi đưa chữ cho `telex.rs`.
+3. `telex.rs` trả về `Edit`: cần xóa mấy chữ và gõ thêm gì. `None` là cho phím đi qua.
+4. `emit.rs` gửi Backspace và chữ mới trên luồng riêng. Khi còn phím chờ gửi, phím gõ tiếp cũng xếp hàng để không đảo thứ tự.
+
+## Thư mục
+
+| File | Việc |
+|---|---|
+| `src/main.rs` | Khởi động, chỉ cho một bản chạy |
+| `src/input/telex.rs` | Luật đặt dấu Telex, VNI. Không gọi Windows |
+| `src/input/engine.rs` | Tùy chọn (`OPT_*`, `SETTINGS`), phím tắt, trạng thái từ. Hỏi Windows qua trait `Host` |
+| `src/input/hook.rs` | Hook bàn phím và chuột, nhận diện app |
+| `src/input/emit.rs`, `clip.rs` | Gửi phím; gửi qua clipboard |
+| `src/data/` | `macro.txt` (gõ tắt), `exclude.txt` (app loại trừ) |
+| `src/sys/` | Registry, tự khởi động, quyền admin, kiểm tra bản mới |
+| `src/ui/window.rs` | Khung cửa sổ chung: tỉ lệ DPI, nền tối, phông |
+| `src/ui/settings.rs` | Bảng điều khiển |
+| `src/ui/macro_editor.rs` | Bảng gõ tắt |
+| `src/ui/list_editor.rs` | Danh sách app loại trừ |
+| `src/ui/list_view.rs` | Lệnh dùng chung cho hai danh sách trên |
+| `src/ui/tray.rs` | Icon khay, menu, lưu cài đặt |
+| `src/selftest.rs` | Chế độ `--selftest`, không phải unit test |
+
+Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/input/telex.rs` có `src/input/telex/tests.rs`.
+
+## Dữ liệu của người dùng
+
+- Cài đặt: registry `HKCU\Software\gotiengviet`.
+- Danh sách: `%APPDATA%\gotiengviet\macro.txt` và `exclude.txt`, cứ 3 giây kiểm tra một lần và tự nạp lại nếu bị sửa ngoài app. File được ghi ra `.tmp` rồi mới thay file cũ.
+- `OPT_NO_*`, `OPT_OLD_STYLE`, `OPT_STRICT_MARKS` là bit **tắt** của mục mặc định bật. Nhờ vậy cài đặt của bản cũ vẫn đúng. Thêm tùy chọn mới thì dùng bit mới, không đổi nghĩa bit cũ, và cập nhật `OPT_ALL`.
+- Mỗi dòng `macro.txt` là `chữ tắt - nội dung`. Chỗ xuống dòng ghi là `⏎`. Cũng đọc được `:`, `=`, và `||` của EVKey. Chữ tắt chỉ gồm chữ cái, vì số và dấu câu làm kết thúc từ.
+
+## Luật đặt dấu dễ nhầm
+
+- Từ kết thúc bằng `c`, `ch`, `p`, `t` chỉ nhận dấu sắc, nặng. Nhờ đó `metro`, `matrix` không bị đặt dấu.
+- "uơ" đứng cuối từ giữ nguyên (`thuở`, `huơ`), gõ thêm chữ thì thành "ươ" (`thương`). Thêm mũ cho "ươ" thì ra "uô".
+- `giếng`: chữ `i` thuộc phụ âm đầu `gi`, nên phần vần chỉ còn `ê`.
+- Gõ lại phím dấu thì bỏ dấu và in phím đó ra: `ass` ra `as`.
+- `dead`: từ đã phục hồi hoặc quá dài, không đặt dấu nữa cho tới hết từ.
+- `raw` giữ các phím đã gõ để phục hồi từ. Xóa lùi giữa từ có dấu thì `raw` là `None`, vì không biết phím nào còn.
+- Tắt kiểm tra chính tả (`no_spell`) thì đặt dấu cả vào từ sai chính tả, kể cả `càt`.
+- Cố ý khác EVKey: `[` và `]` không thành ơ, ư; `khuow` ra `khuơ`.
+
+## Gửi phím
+
+- Thanh địa chỉ và Excel bôi đen phần gợi ý, nên Backspace đầu chỉ xóa phần đó. `Fix::Pad` gõ thêm dấu cách rồi xóa thêm một chữ. `Fix::Select` dùng Shift+Trái, không dùng được cho Excel vì ở đó là chọn ô.
+- Gửi qua clipboard: mượn clipboard, dán bằng Shift+Insert, ngừng gõ 0,5 giây thì trả lại. Không sao lưu được nội dung cũ thì gửi như thường. Người dùng vừa chép thứ khác thì giữ thứ mới.
+- Xuống dòng trong gõ tắt gửi bằng Shift+Enter, vì Enter làm app chat gửi tin đi.
+- Phục hồi từ phải chờ nhả hết phím bổ trợ, vì Backspace khi còn giữ Ctrl, Alt là lệnh khác.
+- Quyền thường không gửi được phím vào cửa sổ quyền admin.
+
+## Hook
+
+- Hàm hook phải trả về nhanh. Windows có thể lặng lẽ gỡ hook chậm, nên đổi cửa sổ là cài lại hook.
+- Không thấy lúc nhả phím khi có Win+L hoặc UAC, nên phải đối chiếu lại phím bổ trợ đang giữ.
+- Bàn phím không phải Latin, hoặc AZERTY ở hàng số, cho ra chữ khác mã phím: `types_ascii` lo việc này.
+
+## Giao diện
+
+- Tọa độ trong `CTLS` là pixel ở 96 DPI; `Win` tự nhân tỉ lệ. Bảng điều khiển và bảng gõ tắt lấy vị trí theo EVKey.
+- Trong `settings.rs`, số của control cho biết tab: 100 là Cơ bản, 200 là Phím tắt, 300 là Hệ thống. Mục chưa làm thì khai báo bằng `off(...)` để mờ đi.
+- Bảng điều khiển đổi mục nào lưu ngay mục đó. Riêng bảng gõ tắt chỉ ghi khi bấm Lưu, và khóa cửa sổ chủ để việc hỏi lưu không bị bỏ qua.
+- Theme của Windows luôn vẽ chữ ô chọn màu đen, nên nền tối phải tự vẽ chữ.
+- Sửa giao diện thì xem cả nền sáng lẫn nền tối.
+
+## Quyền admin
+
+- Tự khởi động quyền thường dùng khóa `Run`. Quyền admin dùng scheduled task, và chỉ khi exe nằm trong Program Files: ở chỗ khác ai cũng thay được exe để mượn quyền.
+- File XML của task ghi cạnh exe, không ghi ở `%TEMP%`. Tên người dùng lấy từ token, đường dẫn hệ thống hỏi từ Windows, không lấy từ biến môi trường.
+- Bỏ quyền admin thì chạy lại qua `explorer.exe` để bản mới không thừa hưởng quyền.
+
+## Kiểm tra bản mới
+
+- `sys/update.rs` hỏi GitHub bản phát hành gần nhất, chỉ báo và mở trang tải, không tự tải hay cài. Không dùng địa chỉ `/latest` vì nó bỏ qua bản beta.
+- `beta.10` mới hơn `beta.9`; bản chính thức mới hơn mọi bản beta cùng số.
+
+## Quy ước
+
+- Chú thích trong code càng ít càng tốt. Chỉ viết một dòng ngắn khi thiếu nó thì người sửa dễ làm hỏng. Giải thích dài thì viết vào file này.
+- Không để hàm xem trước, mã thử hay log tạm trong `src`.
+- Nhãn trên giao diện và lời commit viết tiếng Việt.
+- Không ghi phím bấm ra file hay gửi đi. `--log` chỉ in ra console khi người dùng tự bật.
+- Sửa luật đặt dấu thì thêm ca vào `src/input/telex/tests.rs`.

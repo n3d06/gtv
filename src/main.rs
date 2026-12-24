@@ -33,7 +33,6 @@ extern "system" fn on_ctrl(_: u32) -> BOOL {
     1
 }
 
-/// Chờ tối đa 3 giây: khi chuyển quyền, bản mới khởi động lúc bản cũ đang thoát.
 fn single_instance(open_panel: bool) -> bool {
     for _ in 0..30 {
         let m = unsafe { CreateMutexW(std::ptr::null(), 0, w!("Local\\gotiengviet")) };

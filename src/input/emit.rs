@@ -17,10 +17,8 @@ use crate::input::engine::{OPT_CLIPBOARD, SETTINGS};
 pub const MAGIC: usize = 0x4754_5621;
 pub const MAGIC_END: usize = 0x4754_5622;
 
-/// Thanh địa chỉ không bỏ qua dấu cách, và URL không có dấu cách.
 const PAD: u16 = b' ' as u16;
 
-/// Chờ app dán xong mới ghi chữ kế vào clipboard.
 const PASTE_WAIT: Duration = Duration::from_millis(30);
 const CLIP_HOLD: Duration = Duration::from_millis(500);
 
@@ -31,14 +29,11 @@ pub struct KeyIn {
     pub flags: KEYBD_EVENT_FLAGS,
 }
 
-/// Ô có gợi ý bôi đen: Backspace đầu chỉ xóa phần bôi đen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Fix {
     #[default]
     None,
-    /// Gõ thêm dấu cách để bỏ gợi ý rồi xóa thêm một chữ.
     Pad,
-    /// Shift+Trái để bôi đen thêm chữ cuối, Backspace đầu xóa cả gợi ý lẫn chữ đó.
     Select,
 }
 
@@ -64,7 +59,6 @@ fn run(rx: Receiver<Req>) {
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
     let mut clip = Clip::default();
     loop {
-        // Trả lại clipboard khi đã ngừng gõ: app dán có thể đọc clipboard trễ.
         let r = if clip.borrowed() {
             rx.recv_timeout(CLIP_HOLD)
         } else {
@@ -90,7 +84,6 @@ fn tap(ins: &mut Vec<INPUT>, vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) {
     ins.push(input(vk, scan, flags | KEYEVENTF_KEYUP));
 }
 
-/// Dán bằng Shift+Insert: cửa sổ dòng lệnh cũng hiểu. Đang giữ sẵn Shift (gõ hoa) thì chỉ cần Insert.
 fn paste(ins: &mut Vec<INPUT>) {
     with_shift(ins, VK_INSERT, 0x52, KEYEVENTF_EXTENDEDKEY);
 }
@@ -116,7 +109,6 @@ fn send(r: &Req, clip: &mut Clip) {
     for _ in 0..r.backspaces + (r.fix == Fix::Pad) as usize {
         tap(&mut ins, VK_BACK, 0x0E, 0);
     }
-    // Không mượn được clipboard thì gửi như thường.
     let pasted =
         SETTINGS.options() & OPT_CLIPBOARD != 0 && !r.text.is_empty() && clip.set(&r.text.replace('\n', "\r\n"));
     if pasted {
@@ -142,7 +134,7 @@ fn send(r: &Req, clip: &mut Clip) {
     let sent = unsafe { SendInput(n, ins.as_ptr(), size_of::<INPUT>() as i32) };
     SENT.fetch_add(sent, Relaxed);
     if sent != n {
-        passed(); // hook sẽ không thấy sự kiện cuối
+        passed();
     }
     if pasted {
         thread::sleep(PASTE_WAIT);
@@ -170,7 +162,6 @@ pub fn pending() -> bool {
     if PENDING.load(Relaxed) <= 0 {
         return false;
     }
-    // Phòng hờ kẹt: không giữ phím mãi.
     if unsafe { GetTickCount() }.wrapping_sub(LAST_PUSH.load(Relaxed)) > 1000 {
         PENDING.store(0, Relaxed);
         return false;

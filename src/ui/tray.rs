@@ -40,7 +40,6 @@ const ID_UNICODE: usize = 7;
 const ID_RESTART: usize = 8;
 const ID_RESTART_ADMIN: usize = 9;
 const ID_ABOUT: usize = 10;
-/// Cộng thứ tự kiểu gõ trong hộp chọn của bảng điều khiển.
 const ID_METHOD: usize = 20;
 const TIMER_TRIM_ONCE: usize = 1;
 const TIMER_TRIM: usize = 2;
@@ -213,7 +212,6 @@ fn update_icon(msg: NOTIFY_ICON_MESSAGE) -> bool {
     unsafe { Shell_NotifyIconW(msg, &n) != 0 }
 }
 
-/// Lúc khởi động taskbar có thể chưa sẵn sàng; NIM_ADD có thể báo lỗi dù đã thêm.
 fn add_icon() {
     unsafe {
         if update_icon(NIM_MODIFY) || update_icon(NIM_ADD) {
@@ -265,7 +263,7 @@ pub fn set_hotkey(hk: u32) {
 pub fn set_options(opts: u32) {
     SETTINGS.set_options(opts);
     registry::set_dword(APP_KEY, OPTIONS, SETTINGS.options());
-    check_foreground(); // có thể vừa đổi mục loại trừ
+    check_foreground();
 }
 
 pub fn set_restore(hk: u32) {
@@ -289,11 +287,9 @@ pub fn switch_admin() {
     });
 }
 
-/// Mở bản mới rồi thoát; người dùng từ chối UAC thì bản này chạy tiếp.
 fn relaunch(reopen: bool, start: fn() -> bool) {
     SWITCHING.store(true, Relaxed);
     if reopen {
-        // Bản mới mở lại bảng điều khiển. Báo qua registry vì chạy qua explorer thì không truyền được tham số.
         registry::set_dword(APP_KEY, REOPEN_SETTINGS, 1);
     }
     unsafe { AllowSetForegroundWindow(ASFW_ANY) };
@@ -335,7 +331,6 @@ fn check_foreground() {
     }
 }
 
-/// Nạp lại file danh sách bị sửa ngoài app, cả trong cửa sổ danh sách đang mở để lần lưu sau không ghi đè.
 pub fn reload_files() {
     let ex = exclude::reload_if_changed();
     let mac = macros::reload_if_changed();
@@ -403,11 +398,9 @@ fn apply_menu_theme() {
     }
 }
 
-/// Mục của menu khay, xếp như menu của EVKey.
 enum Item {
     Line,
     Cmd(&'static str, usize),
-    /// EVKey có nhưng bộ gõ chưa có: để mờ.
     Off(&'static str),
     Sub(&'static str, &'static [Item]),
 }
@@ -486,7 +479,6 @@ fn is_checked(id: usize) -> bool {
     }
 }
 
-/// Menu con thuộc về menu cha: DestroyMenu(cha) dọn luôn.
 fn build_menu(items: &[Item]) -> HMENU {
     unsafe {
         let m = CreatePopupMenu();
@@ -507,7 +499,7 @@ fn show_menu() {
     apply_menu_theme();
     let cmd = unsafe {
         let m = build_menu(&MENU);
-        SetMenuDefaultItem(m, ID_SETTINGS as u32, 0); // việc của nhấp đúp: chữ đậm
+        SetMenuDefaultItem(m, ID_SETTINGS as u32, 0);
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         SetForegroundWindow(wnd());
@@ -562,7 +554,7 @@ fn on_func_key(n: usize) {
             set_options(SETTINGS.options() ^ if n == 9 { OPT_MACRO } else { OPT_NO_EXCLUDE });
             settings::refresh();
         }
-        12 => check_foreground(), // cài lại hook, bỏ từ đang gõ
+        12 => check_foreground(),
         _ => {}
     }
 }
@@ -571,7 +563,6 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
     match msg {
         WM_TRAY => match lp as u32 {
             WM_LBUTTONUP => SETTINGS.toggle(),
-            // Hai lần nhả chuột của nhấp đúp bật rồi tắt, nên E/V giữ nguyên.
             WM_LBUTTONDBLCLK => settings::show(),
             WM_RBUTTONUP => show_menu(),
             NIN_BALLOONUSERCLICK => update::open_page(),
@@ -613,7 +604,6 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             Shell_NotifyIconW(NIM_DELETE, &icon_data());
             PostQuitMessage(0);
         },
-        // Explorer khởi động lại.
         _ if msg != 0 && msg == TASKBAR_CREATED.load(Relaxed) => add_icon(),
         _ => return unsafe { DefWindowProcW(w, msg, wp, lp) },
     }
@@ -650,7 +640,6 @@ pub fn run(manual: bool) -> bool {
             return false;
         }
         WND.set(w);
-        // Bản admin vẫn nhận TaskbarCreated từ Explorer quyền thường.
         ChangeWindowMessageFilterEx(w, TASKBAR_CREATED.load(Relaxed), MSGFLT_ALLOW, null_mut());
         ChangeWindowMessageFilterEx(w, WM_GTV_SHOW, MSGFLT_ALLOW, null_mut());
         engine::set_notify(w);
@@ -688,7 +677,7 @@ pub fn run(manual: bool) -> bool {
         }
         engine::set_notify(null_mut());
         if IsWindow(wnd()) != 0 {
-            DestroyWindow(wnd()); // thoát bằng Ctrl+C vẫn gỡ icon
+            DestroyWindow(wnd());
         }
     }
     true

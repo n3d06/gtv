@@ -26,7 +26,6 @@ const NUCLEI: &[&str] = &[
     "ui", "uo", "uu", "uy", "ye", "ieu", "oai", "oay", "oeo", "uay", "uoi", "uou", "uya", "uye", "uyu", "yeu",
 ];
 
-/// Vần đã có dấu mũ, móc: đứng cuối từ và đứng trước âm cuối.
 const OPEN_RIMES: &[&str] = &[
     "a", "e", "ê", "i", "o", "ô", "ơ", "u", "ư", "y", "ai", "ao", "au", "âu", "ay", "ây", "eo", "êu", "ia", "iu",
     "iêu", "yêu", "oa", "oe", "oi", "ôi", "ơi", "oai", "oay", "oeo", "ua", "ưa", "uê", "ui", "ưi", "ưu", "uy", "uơ",
@@ -66,13 +65,9 @@ pub struct Telex {
     pub old_style: bool,
     pub w_alone: bool,
     pub vni: bool,
-    /// Nhận f, j, w, z làm phụ âm đầu: fòng, jì.
     pub fjwz: bool,
-    /// Dấu mũ, móc, gạch chỉ nhận ngay sau chữ của nó; dấu thanh vẫn đặt được ở cuối từ.
     pub strict_marks: bool,
-    /// Đặt dấu cả vào từ không đúng chính tả.
     pub no_spell: bool,
-    /// Chỉ ghi lại từ, không đặt dấu.
     pub literal: bool,
     ch: Vec<Ch>,
     tone: usize,
@@ -133,7 +128,6 @@ impl Telex {
         self.raw = Some(String::new());
     }
 
-    /// Trả từ đang gõ về đúng các phím đã gõ; phần gõ tiếp của từ đó không đặt dấu nữa.
     pub fn restore(&mut self) -> Option<Edit> {
         if self.dead || self.ch.is_empty() {
             return None;
@@ -147,14 +141,12 @@ impl Telex {
         Some(diff(&old, &new))
     }
 
-    /// Từ có dấu mà không phải âm tiết tiếng Việt. Từ không dấu thì không tính: "pass" gõ "passs" là cố ý.
     pub fn is_wrong(&self) -> bool {
         !self.dead && !self.is_syllable() && !self.render().iter().all(char::is_ascii)
     }
 
     fn is_syllable(&self) -> bool {
         let (ns, ne, valid) = self.parse();
-        // Không có nguyên âm: đ, đc, đt là viết tắt.
         if ne == ns {
             return true;
         }
@@ -179,7 +171,6 @@ impl Telex {
         fits && self.tone_fits(ne, self.tone)
     }
 
-    /// Sau c, ch, p, t chỉ có dấu sắc, nặng.
     fn tone_fits(&self, ne: usize, tone: usize) -> bool {
         matches!(tone, 1 | 5) || !in_set(self.ch[ne..].iter().map(|x| x.c), &["c", "ch", "p", "t"])
     }
@@ -232,7 +223,6 @@ impl Telex {
         if let Some(i) = (ns..ne).rev().find(|&i| self.ch[i].mark != Mark::None) {
             return Some(i);
         }
-        // Có âm cuối thì dấu ở nguyên âm thứ hai: hoàn, toán, huỳnh.
         if len == 1 {
             return Some(ns);
         }
@@ -262,7 +252,6 @@ impl Telex {
 
     fn append(&mut self, c: u8, up: bool) {
         self.ch.push(Ch { c, mark: Mark::None, up, from_w: false });
-        // Gõ tiếp sau "uơ" thì thành "ươ": thuơ + ng → thương.
         let n = self.ch.len();
         if n >= 3
             && matches!(
@@ -301,7 +290,6 @@ impl Telex {
         let Some(i) = (ns + 1..ne).find(|&i| self.ch[i - 1].c == b'u' && self.ch[i].c == b'o') else {
             return false;
         };
-        // "ươ" luôn có âm cuối: đứng cuối từ thì chỉ "o" có móc (thuở, huơ), append() thêm cho "u" khi gõ tiếp.
         let open = i + 1 == self.ch.len();
         if self.ch[i].mark == Mark::Horn && (open || self.ch[i - 1].mark == Mark::Horn) {
             self.ch[i - 1].mark = Mark::None;
@@ -316,7 +304,6 @@ impl Telex {
         true
     }
 
-    /// "ươ" thêm mũ thì thành "uô".
     fn circ_at(&mut self, ns: usize, i: usize, c: u8, up: bool) -> bool {
         if self.ch[i].c == b'o' && i > ns && self.ch[i - 1].c == b'u' && self.ch[i - 1].mark == Mark::Horn {
             self.ch[i - 1].mark = Mark::None;
@@ -325,7 +312,6 @@ impl Telex {
     }
 
     fn circ(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
-        // Thêm chữ này vào cuối vẫn là vần hợp lệ (oe + o → oeo) thì để là chữ thường.
         if ne == self.ch.len() && ne - ns < 3 && in_set(self.ch[ns..ne].iter().map(|x| x.c).chain([c]), NUCLEI) {
             return false;
         }
@@ -395,7 +381,6 @@ impl Telex {
         }
     }
 
-    /// Như Unikey: did → đi.
     fn stroke(&mut self, c: u8, up: bool) -> bool {
         self.near(0) && self.ch.first().is_some_and(|x| x.c == b'd') && self.toggle_mark(0, Mark::Stroke, c, up)
     }

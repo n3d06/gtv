@@ -71,7 +71,6 @@ extern "system" fn find_app_child(w: HWND, lp: LPARAM) -> BOOL {
     0
 }
 
-/// App UWP chạy trong khung ApplicationFrameHost: lấy tiến trình thật ở cửa sổ con.
 pub fn window_pid(w: HWND) -> u32 {
     let mut pids = [0u32; 2];
     unsafe { GetWindowThreadProcessId(w, &mut pids[0]) };

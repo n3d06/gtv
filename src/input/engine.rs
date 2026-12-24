@@ -8,7 +8,6 @@ use crate::input::emit::{Fix, KeyIn, Req};
 use crate::input::telex::{Edit, Telex};
 
 pub const WM_GTV_STATE: u32 = WM_APP + 2;
-/// wParam là số của phím chức năng: 1 là F1.
 pub const WM_GTV_FUNC: u32 = WM_APP + 6;
 
 pub const LSHIFT: u32 = 1;
@@ -34,7 +33,6 @@ pub const fn hotkey(mods: u32, vk: u16) -> u32 {
 }
 
 pub const HOTKEY_DEFAULT: u32 = hotkey(HK_CTRL | HK_SHIFT, 0);
-/// Shift+Alt: phục hồi từ đang gõ. 0 là tắt.
 pub const RESTORE_DEFAULT: u32 = hotkey(HK_SHIFT | HK_ALT, 0);
 pub const HK_NAMES: [(u32, &str); 4] = [(HK_CTRL, "Ctrl"), (HK_SHIFT, "Shift"), (HK_ALT, "Alt"), (HK_WIN, "Win")];
 
@@ -47,11 +45,9 @@ const fn func_bits(keys: &[u32]) -> u32 {
     bits
 }
 
-/// Phím chức năng có tác dụng: bit 0 là F1. Nửa trên của giá trị lưu là phím bổ trợ HK_*.
 pub const FUNC_KEYS: u32 = func_bits(&[1, 2, 5, 8, 9, 11, 12]);
 pub const FUNC_DEFAULT: u32 = (HK_CTRL | HK_SHIFT | HK_ALT) << 16 | FUNC_KEYS;
 
-/// Tên phím thường dùng được trong phím chuyển; None là phím không cho chọn.
 pub fn key_name(vk: u16) -> Option<String> {
     match vk {
         VK_SPACE => Some("Space".into()),
@@ -156,7 +152,6 @@ impl Settings {
         mods.chain(key_name(hk as u16)).collect::<Vec<_>>().join("+")
     }
 
-    /// Có thể là tổ hợp dở dang lúc đang chọn trong bảng điều khiển; bộ gõ chỉ dùng khi hợp lệ.
     pub fn restore(&self) -> u32 {
         self.restore.load(Relaxed)
     }
@@ -184,9 +179,7 @@ impl Settings {
 
 #[derive(Clone, Copy, Default)]
 pub struct Window {
-    /// Quyền thường không gửi được phím vào cửa sổ quyền admin (UIPI).
     pub blocked: bool,
-    /// Thanh địa chỉ, ô có gợi ý bôi đen: Backspace đầu chỉ xóa phần bôi đen.
     pub fix: Fix,
     pub excluded: bool,
 }
@@ -196,7 +189,6 @@ pub trait Host {
     fn pending(&self) -> bool;
     fn push(&mut self, r: Req) -> bool;
     fn window(&self, w: HWND) -> Window;
-    /// Phím có ra đúng chữ, số của mã phím không: AZERTY ra é, è, à ở hàng số, bàn phím tiếng Nga ra chữ Kirin.
     fn types_ascii(&self, vk: u16, w: HWND) -> bool;
     fn expand(&self, word: &str) -> Option<String>;
 }
@@ -209,7 +201,6 @@ pub struct Key {
     pub extended: bool,
 }
 
-/// Tự viết hoa: sau Enter thì ngay chữ kế, sau . ! ? thì phải có dấu cách (a.com không viết hoa).
 #[derive(Clone, Copy, PartialEq)]
 enum Cap {
     No,
@@ -223,9 +214,7 @@ pub struct Engine<H> {
     tx: Telex,
     fg: Option<HWND>,
     win: Window,
-    /// Các phím bổ trợ HK_* vừa bấm cùng nhau, chưa kèm phím nào khác.
     combo: u32,
-    /// Chờ nhả hết phím bổ trợ mới phục hồi từ: Backspace lúc còn giữ Ctrl, Alt là lệnh khác.
     restore_due: bool,
     cap: Cap,
     caps: bool,
@@ -312,7 +301,7 @@ impl<H: Host> Engine<H> {
     pub fn mouse_click(&mut self) {
         self.mouse_reset = true;
         self.cap = Cap::No;
-        self.combo = 0; // Ctrl+Shift+click (chọn, kéo) không phải phím tắt
+        self.combo = 0;
     }
 
     pub fn resume(&mut self) {
@@ -355,7 +344,6 @@ impl<H: Host> Engine<H> {
         hk & 0xFFFF != 0 && vk as u32 == hk & 0xFFFF && hk_mods(mods) == hk >> 16
     }
 
-    /// Phím bổ trợ cuối cùng vừa nhả: phát lại lần nhả rồi mới sửa từ, để đúng thứ tự.
     fn restore_word(&mut self, k: Key) -> bool {
         if std::mem::take(&mut self.mouse_reset) {
             self.tx.reset();
@@ -375,7 +363,6 @@ impl<H: Host> Engine<H> {
         if backspaces > 0 { self.win.fix } else { Fix::None }
     }
 
-    /// Từ vừa gõ xong sai chính tả thì trả về các phím đã gõ, kèm phím kết thúc từ.
     fn restore_wrong(&mut self, k: Key) -> bool {
         let opts = self.s.options();
         if opts & OPT_AUTO_RESTORE == 0 || opts & OPT_NO_SPELL != 0 || !ends_macro(k.vk) || !self.tx.is_wrong() {
@@ -390,23 +377,19 @@ impl<H: Host> Engine<H> {
         sent
     }
 
-    /// Trạng thái tự viết hoa sau phím này (không phải chữ cái).
     fn next_cap(&self, vk: u16, shift: bool) -> Cap {
         match (vk, shift) {
             (VK_RETURN, _) => Cap::Next,
             (VK_OEM_PERIOD, false) | (VK_1 | VK_OEM_2, true) => Cap::AfterSpace,
             (VK_SPACE, _) if self.cap != Cap::No => Cap::Next,
-            // Dấu đóng ngoặc, nháy sau dấu chấm: vẫn là hết câu.
             (VK_0 | VK_OEM_7, true) | (VK_OEM_6 | VK_OEM_7, false) if self.cap == Cap::AfterSpace => Cap::AfterSpace,
             _ => Cap::No,
         }
     }
 
-    /// Số của phím chức năng (F1 là 1); dấu cách tính như F12.
     fn func_key(&self, vk: u16, mods: u32) -> Option<usize> {
         let func = self.s.func();
         let i = if vk == VK_SPACE { 11 } else { vk.checked_sub(VK_F1).filter(|i| *i < 12)? };
-        // Không có phím bổ trợ thì thôi: không chiếm F1, dấu cách khi gõ thường.
         (func >> 16 != 0 && hk_mods(mods) == func >> 16 && func >> i & 1 != 0).then_some(i as usize + 1)
     }
 
@@ -475,7 +458,7 @@ impl<H: Host> Engine<H> {
             return self.replay_if_pending(k);
         }
         if let Some(s) = self.swallowed.get_mut(vk as usize) {
-            *s = false; // lần nhả trước có thể đã bị mất
+            *s = false;
         }
         if !is_modifier(vk) {
             self.restore_due = false;
@@ -529,7 +512,6 @@ impl<H: Host> Engine<H> {
         self.tx.fjwz = opts & OPT_FJWZ != 0;
         self.tx.strict_marks = opts & OPT_STRICT_MARKS != 0;
         self.tx.no_spell = opts & OPT_NO_SPELL != 0;
-        // Tắt tiếng Việt mà vẫn gõ tắt: chỉ ghi lại từ để tra bảng gõ tắt.
         self.tx.literal = !enabled;
         let active = enabled || opts & (OPT_MACRO | OPT_MACRO_OFF) == OPT_MACRO | OPT_MACRO_OFF;
 
@@ -543,7 +525,6 @@ impl<H: Host> Engine<H> {
         } else if vk == VK_BACK {
             self.tx.backspace()
         } else if (VK_A..=VK_Z).contains(&vk) && self.host.types_ascii(vk, fg) {
-            // Caps Lock có thể đổi mà hook không thấy: đọc lại, trừ khi còn phím chờ phát lại.
             if !self.host.pending() {
                 self.caps = self.host.caps_lock();
             }
@@ -574,7 +555,7 @@ impl<H: Host> Engine<H> {
         if self.host.push(Req { backspaces: e.backspaces, text: e.text, key: None, fix }) {
             return self.swallow(vk);
         }
-        self.tx.reset(); // hàng đợi đầy: bỏ từ đang gõ, cho phím gốc đi qua
+        self.tx.reset();
         false
     }
 }

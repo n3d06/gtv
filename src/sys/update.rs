@@ -49,7 +49,6 @@ fn parse(s: &str) -> ([u64; 3], &str) {
     (v, suffix)
 }
 
-/// Bản chính thức mới hơn mọi bản beta; beta.10 mới hơn beta.9.
 fn cmp_suffix(a: &str, b: &str) -> Ordering {
     if a.is_empty() || b.is_empty() {
         return a.is_empty().cmp(&b.is_empty());
@@ -117,7 +116,6 @@ impl Drop for Handle {
 
 fn fetch() -> Option<String> {
     let agent = wide(&format!("gotiengviet/{VERSION}"));
-    // /latest bỏ qua bản beta.
     let path = w!("/repos/n3d06/gtv/releases?per_page=1");
     unsafe {
         let s = Handle::new(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0))?;

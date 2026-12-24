@@ -33,11 +33,9 @@ const PAD_APPS: [&str; 10] = [
     "excel.exe",
 ];
 
-/// Dùng được cách bôi đen: gợi ý trong thanh địa chỉ có con trỏ ở đầu phần bôi đen. Excel thì Shift+Trái là chọn ô.
 const SELECT_APPS: [&str; 7] =
     ["chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe", "browser.exe", "whale.exe"];
 
-/// Ngôn ngữ chính của bàn phím: tiếng Anh, tiếng Việt.
 const LATIN_LANGS: [usize; 2] = [0x09, 0x2A];
 
 const MOD_VKS: [u16; 8] = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
@@ -91,7 +89,6 @@ impl Host for System {
     fn types_ascii(&self, vk: u16, w: HWND) -> bool {
         unsafe {
             let hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, null_mut()));
-            // Mười bit thấp của HKL là ngôn ngữ chính.
             if SETTINGS.options() & OPT_US_ONLY != 0 && !LATIN_LANGS.contains(&(hkl as usize & 0x3FF)) {
                 return false;
             }
@@ -147,10 +144,8 @@ impl State {
         eaten
     }
 
-    /// Luôn cài mới: Windows có thể đã lặng lẽ gỡ hook chạy quá giờ.
     fn install(&mut self, on: bool) {
         unsafe {
-            // Gỡ từng hook: cài lại có thể chỉ được một trong hai.
             for h in [&mut self.keyboard, &mut self.mouse] {
                 if !h.is_null() {
                     UnhookWindowsHookEx(*h);

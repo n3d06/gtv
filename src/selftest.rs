@@ -97,7 +97,7 @@ fn run_cases(wnd: HWND, ctl: HWND, name: &str, burst: bool) -> usize {
         }
         unsafe { SetFocus(ctl) };
         set_text(ctl, "");
-        type_keys(" ", burst); // kết thúc từ cũ trong engine
+        type_keys(" ", burst);
         pump_for(100);
         set_text(ctl, "");
         type_keys(keys, burst);
@@ -112,7 +112,6 @@ fn run_cases(wnd: HWND, ctl: HWND, name: &str, burst: bool) -> usize {
     fails
 }
 
-/// Gửi qua clipboard: chữ đúng, và nội dung clipboard của người dùng còn nguyên.
 fn check_clipboard(wnd: HWND, ctl: HWND) -> usize {
     let Some(before) = clip::snapshot() else {
         log!("bỏ qua clipboard: nội dung đang có không sao lưu được");

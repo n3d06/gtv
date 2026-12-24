@@ -166,7 +166,6 @@ pub struct Win {
     pub size: (i32, i32),
     pub on_layout: Option<fn(&Win)>,
     style: u32,
-    /// Cỡ chữ Tahoma ở 96 DPI; 0 là phông của hệ thống.
     tahoma: i32,
     hwnd: Slot,
     focus: Slot,
@@ -176,7 +175,6 @@ pub struct Win {
     icon_small: Slot,
 }
 
-/// Thông báo của tiêu đề cột đi tới danh sách chứ không tới cửa sổ, nên subclass danh sách.
 extern "system" fn list_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     if msg == WM_NOTIFY {
         let cd = unsafe { &*(lp as *const NMCUSTOMDRAW) };
@@ -200,7 +198,6 @@ extern "system" fn theme_child(h: HWND, _: LPARAM) -> BOOL {
         "button" => {
             theme(if d { w!("DarkMode_Explorer") } else { w!("Explorer") });
         }
-        // Theme của ô nhập không có thanh cuộn tối.
         "edit" if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_VSCROLL != 0 => {
             theme(if d { w!("DarkMode_Explorer") } else { null() });
         }
@@ -213,7 +210,7 @@ extern "system" fn theme_child(h: HWND, _: LPARAM) -> BOOL {
             send(h, LVM_SETBKCOLOR, 0, pal().field as LPARAM);
             send(h, LVM_SETTEXTBKCOLOR, 0, pal().field as LPARAM);
             send(h, LVM_SETTEXTCOLOR, 0, pal().text as LPARAM);
-            SetWindowSubclass(h, Some(list_proc), 1, 0); // gọi lại nhiều lần vẫn chỉ một subclass
+            SetWindowSubclass(h, Some(list_proc), 1, 0);
         },
         _ => {}
     }
@@ -361,7 +358,7 @@ impl Win {
                 lpszClassName: class,
                 ..std::mem::zeroed()
             };
-            RegisterClassW(&wc); // lần mở sau báo lớp đã có, không sao
+            RegisterClassW(&wc);
 
             let mut area = RECT { left: 0, top: 0, right: 0, bottom: 0 };
             let mut pt = POINT { x: 0, y: 0 };

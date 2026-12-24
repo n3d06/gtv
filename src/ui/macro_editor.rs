@@ -1,5 +1,3 @@
-//! Bảng gõ tắt, xếp như EVKey: sửa trong bảng trước, bấm Lưu mới ghi ra file.
-
 use std::cell::RefCell;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -70,7 +68,6 @@ fn find(rows: &[Macro], key: &str) -> Option<usize> {
     rows.iter().position(|m| m.key.to_lowercase() == key)
 }
 
-/// Thêm hoặc sửa dòng cùng chữ tắt; false nếu bảng đã có đúng dòng đó.
 fn put(t: &mut Table, m: Macro) -> bool {
     match find(&t.rows, &m.key) {
         Some(i) if t.rows[i] == m => return false,
@@ -177,7 +174,7 @@ fn save() -> bool {
 }
 
 fn close() {
-    unsafe { EnableWindow(GetWindow(WIN.hwnd(), GW_OWNER), 1) }; // trước khi hủy, để cửa sổ chủ nhận lại tiêu điểm
+    unsafe { EnableWindow(GetWindow(WIN.hwnd(), GW_OWNER), 1) };
     WIN.close();
 }
 
@@ -209,7 +206,6 @@ fn pick_file() -> Option<String> {
     ok.then(|| String::from_utf16_lossy(&path[..path.iter().position(|&c| c == 0).unwrap_or(0)]))
 }
 
-/// Gộp file vào bảng: chữ tắt đã có thì lấy nội dung trong file.
 fn load_file() {
     let Some(path) = pick_file() else { return };
     let new = std::fs::read(path).map(|b| macros::parse(&String::from_utf8_lossy(&b))).unwrap_or_default();
@@ -225,7 +221,6 @@ fn load_file() {
     update_buttons();
 }
 
-/// File bị sửa ngoài app thì nạp lại, trừ khi trong bảng đang có thay đổi chưa lưu.
 pub fn reload() {
     if WIN.is_open() && !TABLE.with_borrow(|t| t.unsaved) {
         load_saved();
@@ -235,7 +230,6 @@ pub fn reload() {
 
 extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        // Quay lại từ trình sửa file thì nạp lại ngay, không chờ nhịp 3 giây.
         WM_ACTIVATE if wp & 0xFFFF != WA_INACTIVE as usize => tray::reload_files(),
         WM_CLOSE => {
             ask_close();
@@ -280,7 +274,6 @@ pub fn show(owner: HWND) {
     if !WIN.create(w!("GotiengvietMacros"), Some(proc), "Bảng gõ tắt", owner) {
         return;
     }
-    // Đóng bảng điều khiển sẽ đóng luôn bảng này mà không kịp hỏi lưu.
     if !owner.is_null() {
         unsafe { EnableWindow(owner, 0) };
     }

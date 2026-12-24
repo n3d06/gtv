@@ -21,7 +21,6 @@ pub fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
-/// `file` trong thư mục Windows, hỏi từ hệ thống chứ không qua biến môi trường.
 pub fn windows_dir(file: &str) -> String {
     let mut buf = [0u16; 260];
     let n = unsafe { GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;

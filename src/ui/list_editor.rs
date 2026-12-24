@@ -1,5 +1,3 @@
-//! Danh sách app loại trừ.
-
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::SystemServices::SS_LEFT;
@@ -133,7 +131,6 @@ extern "system" fn add_running_app(w: HWND, _: LPARAM) -> BOOL {
     1
 }
 
-/// File bị sửa ngoài app: nạp lại để lần lưu sau không ghi đè phần đã sửa.
 pub fn reload() {
     if WIN.is_open() {
         load_rows();
@@ -142,7 +139,6 @@ pub fn reload() {
 }
 
 extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    // Quay lại từ trình sửa file thì nạp lại ngay, không chờ nhịp 3 giây.
     if msg == WM_ACTIVATE && wp & 0xFFFF != WA_INACTIVE as usize {
         tray::reload_files();
     }
@@ -178,7 +174,6 @@ pub fn show(owner: HWND) {
         return;
     }
     list_view::init(list(), &["Tên file exe"]);
-    // Không cho kéo đổi độ rộng cột: kéo hẹp thì phần trống trông như thêm một cột.
     let hdr = window::list_header(list());
     unsafe { SetWindowLongW(hdr, GWL_STYLE, GetWindowLongW(hdr, GWL_STYLE) | HDS_NOSIZING as i32) };
     load_rows();
