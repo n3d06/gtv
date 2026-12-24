@@ -191,6 +191,11 @@ pub fn relaunch_elevated() -> bool {
     exe_path().is_some_and(|p| shell(w!("runas"), &p, "", SW_SHOWNORMAL, false))
 }
 
+/// Giữ nguyên quyền đang có.
+pub fn relaunch_same() -> bool {
+    exe_path().is_some_and(|p| shell(w!("open"), &p, "", SW_SHOWNORMAL, false))
+}
+
 /// Nhờ explorer.exe chạy exe để bản mới không thừa hưởng quyền admin.
 pub fn relaunch_normal() -> bool {
     exe_path()

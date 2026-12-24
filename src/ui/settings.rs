@@ -225,6 +225,25 @@ pub fn hwnd() -> HWND {
     WIN.hwnd()
 }
 
+pub fn is_open() -> bool {
+    WIN.is_open()
+}
+
+/// Thứ tự trong METHODS của kiểu gõ đang dùng.
+pub fn method() -> usize {
+    match SETTINGS.options() & (OPT_VNI | OPT_W_ALONE) {
+        0 => 2,
+        OPT_W_ALONE => 0,
+        _ => 1,
+    }
+}
+
+pub fn set_method(i: usize) {
+    if let Some((_, bits)) = METHODS.get(i) {
+        tray::set_options(SETTINGS.options() & !(OPT_VNI | OPT_W_ALONE) | bits);
+    }
+}
+
 pub fn refresh() {
     if !WIN.is_open() {
         return;
@@ -238,12 +257,7 @@ pub fn refresh() {
     }
     WIN.enable(ID_AUTO_RESTORE, opts & OPT_NO_SPELL == 0);
     WIN.enable(ID_MACRO_OFF, opts & OPT_MACRO != 0);
-    let method = match opts & (OPT_VNI | OPT_W_ALONE) {
-        0 => 2,
-        OPT_W_ALONE => 0,
-        _ => 1,
-    };
-    window::send(WIN.item(ID_METHOD), CB_SETCURSEL, method, 0);
+    window::send(WIN.item(ID_METHOD), CB_SETCURSEL, method(), 0);
 
     let (hk, restore, func) = (SETTINGS.hotkey(), SETTINGS.restore(), SETTINGS.func());
     for i in 0..4 {
@@ -531,10 +545,7 @@ fn on_command(id: i32) {
 }
 
 fn on_method() {
-    let i = window::send(WIN.item(ID_METHOD), CB_GETCURSEL, 0, 0) as usize;
-    if let Some((_, bits)) = METHODS.get(i) {
-        tray::set_options(SETTINGS.options() & !(OPT_VNI | OPT_W_ALONE) | bits);
-    }
+    set_method(window::send(WIN.item(ID_METHOD), CB_GETCURSEL, 0, 0) as usize);
 }
 
 extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {

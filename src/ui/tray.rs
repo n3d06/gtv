@@ -17,8 +17,8 @@ use windows_sys::core::{PCSTR, PCWSTR, w};
 
 use crate::data::{exclude, macros};
 use crate::input::engine::{
-    self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_MACRO, OPT_NO_EXCLUDE, OPT_SHOW_PANEL, RESTORE_DEFAULT,
-    SETTINGS, WM_GTV_FUNC, WM_GTV_STATE,
+    self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_MACRO, OPT_NO_EXCLUDE, OPT_NO_SPELL, OPT_SHOW_PANEL,
+    RESTORE_DEFAULT, SETTINGS, WM_GTV_FUNC, WM_GTV_STATE,
 };
 use crate::input::hook;
 use crate::sys::registry::{self, APP_KEY};
@@ -31,9 +31,18 @@ use crate::ui::window::{self, Slot};
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_GTV_SHOW: u32 = WM_APP + 5;
 const CLASS: PCWSTR = w!("GotiengvietTray");
-const ID_TOGGLE: usize = 1;
-const ID_SETTINGS: usize = 2;
-const ID_EXIT: usize = 3;
+const ID_SETTINGS: usize = 1;
+const ID_EXIT: usize = 2;
+const ID_MACROS: usize = 3;
+const ID_SPELL: usize = 4;
+const ID_MACRO: usize = 5;
+const ID_EXCLUDE: usize = 6;
+const ID_UNICODE: usize = 7;
+const ID_RESTART: usize = 8;
+const ID_RESTART_ADMIN: usize = 9;
+const ID_ABOUT: usize = 10;
+/// Cộng thứ tự kiểu gõ trong hộp chọn của bảng điều khiển.
+const ID_METHOD: usize = 20;
 const TIMER_TRIM_ONCE: usize = 1;
 const TIMER_TRIM: usize = 2;
 const TIMER_FILES: usize = 3;
@@ -192,15 +201,13 @@ fn update_icon(msg: NOTIFY_ICON_MESSAGE) -> bool {
     let excluded = EXCLUDED.load(Relaxed);
     let mut n = icon_data();
     n.hIcon = if on && !excluded { ICON_V.get() } else { ICON_E.get() };
-    let admin = if process::is_elevated() { " (admin)" } else { "" };
     let tip = if excluded {
-        format!("gotiengviet{admin}: Tiếng Anh (app loại trừ)")
+        "gotiengviet - Đang tắt vì ứng dụng nằm trong danh sách loại trừ".to_owned()
     } else {
         format!(
-            "gotiengviet{admin}: {} ({} để {})",
-            if on { "Tiếng Việt" } else { "Tiếng Anh" },
-            SETTINGS.hotkey_name(),
-            if on { "tắt" } else { "bật" }
+            "gotiengviet - Kích để {} bàn phím Tiếng Việt ({})",
+            if on { "tắt" } else { "mở" },
+            SETTINGS.hotkey_name()
         )
     };
     copy_str(&mut n.szTip, &tip);
@@ -273,17 +280,25 @@ pub fn set_func(v: u32) {
 }
 
 pub fn switch_admin() {
+    relaunch(true, || {
+        if process::is_elevated() {
+            autostart::before_unelevate();
+            autostart::relaunch_normal()
+        } else {
+            autostart::relaunch_elevated()
+        }
+    });
+}
+
+/// Mở bản mới rồi thoát; người dùng từ chối UAC thì bản này chạy tiếp.
+fn relaunch(reopen: bool, start: fn() -> bool) {
     SWITCHING.store(true, Relaxed);
-    // Bản mới mở lại bảng điều khiển. Báo qua registry vì chạy qua explorer thì không truyền được tham số.
-    registry::set_dword(APP_KEY, REOPEN_SETTINGS, 1);
+    if reopen {
+        // Bản mới mở lại bảng điều khiển. Báo qua registry vì chạy qua explorer thì không truyền được tham số.
+        registry::set_dword(APP_KEY, REOPEN_SETTINGS, 1);
+    }
     unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-    let ok = if process::is_elevated() {
-        autostart::before_unelevate();
-        autostart::relaunch_normal()
-    } else {
-        autostart::relaunch_elevated()
-    };
-    if ok {
+    if start() {
         quit();
     } else {
         registry::delete(APP_KEY, REOPEN_SETTINGS);
@@ -389,33 +404,154 @@ fn apply_menu_theme() {
     }
 }
 
-fn show_menu() {
-    apply_menu_theme();
+/// Mục của menu khay, xếp như menu của EVKey.
+enum Item {
+    Line,
+    Cmd(&'static str, usize),
+    /// EVKey có nhưng bộ gõ chưa có: để mờ.
+    Off(&'static str),
+    Sub(&'static str, &'static [Item]),
+}
+
+use Item::{Cmd, Line, Off, Sub};
+
+static MENU: [Item; 20] = [
+    Off("Chuyển mã..."),
+    Off("Chuyển mã Clipboard"),
+    Cmd("Bảng gõ tắt...", ID_MACROS),
+    Sub(
+        "Lựa chọn khác",
+        &[
+            Cmd("Bật kiểm tra chính tả", ID_SPELL),
+            Cmd("Cho phép gõ tắt", ID_MACRO),
+            Cmd("Cho phép loại trừ ứng dụng", ID_EXCLUDE),
+        ],
+    ),
+    Line,
+    Cmd("Gõ kiểu Telex", ID_METHOD),
+    Cmd("Gõ kiểu VNI", ID_METHOD + 1),
+    Sub(
+        "Kiểu gõ khác",
+        &[
+            Off("VIQR"),
+            Off("Microsoft VI Layout"),
+            Cmd("Telex đơn giản", ID_METHOD + 2),
+            Off("Telex đơn giản 2"),
+            Off("Telex + VNI"),
+            Off("Tự định nghĩa"),
+        ],
+    ),
+    Line,
+    Cmd("Unicode", ID_UNICODE),
+    Off("VNI Windows"),
+    Off("TCVN3 (ABC)"),
+    Sub(
+        "Bảng mã khác",
+        &[
+            Off("Unicode tổ hợp"),
+            Off("UTF-8 Literal"),
+            Off("X UTF-8"),
+            Off("VIQR"),
+            Off("Vietnamese locale CP 1258"),
+            Off("NCR Decimal"),
+            Off("NCR Hex"),
+            Off("VISCII"),
+            Off("VPS"),
+            Off("BK HCM 1"),
+            Off("BK HCM 2"),
+            Off("Vietware F"),
+            Off("Vietware X"),
+            Off("Unicode C String"),
+            Off("VNU"),
+            Off("Tự động thay đổi"),
+        ],
+    ),
+    Line,
+    Cmd("Khởi động lại gotiengviet", ID_RESTART),
+    Cmd("Khởi động lại gotiengviet quyền Admin", ID_RESTART_ADMIN),
+    Cmd("Cài đặt...", ID_SETTINGS),
+    Cmd("About gotiengviet...", ID_ABOUT),
+    Line,
+    Cmd("Thoát", ID_EXIT),
+];
+
+fn is_checked(id: usize) -> bool {
+    let opts = SETTINGS.options();
+    match id {
+        ID_SPELL => opts & OPT_NO_SPELL == 0,
+        ID_MACRO => opts & OPT_MACRO != 0,
+        ID_EXCLUDE => opts & OPT_NO_EXCLUDE == 0,
+        ID_UNICODE => true,
+        ID_METHOD.. => id - ID_METHOD == settings::method(),
+        _ => false,
+    }
+}
+
+/// Menu con thuộc về menu cha: DestroyMenu(cha) dọn luôn.
+fn build_menu(items: &[Item]) -> HMENU {
     unsafe {
         let m = CreatePopupMenu();
-        if m.is_null() {
-            return;
+        for item in items {
+            let (flags, id, text) = match item {
+                Line => (MF_SEPARATOR, 0, ""),
+                Cmd(text, id) => (if is_checked(*id) { MF_CHECKED } else { 0 }, *id, *text),
+                Off(text) => (MF_GRAYED, 0, *text),
+                Sub(text, items) => (MF_POPUP, build_menu(items) as usize, *text),
+            };
+            AppendMenuW(m, flags, id, wide(text).as_ptr());
         }
-        let toggle = wide(&format!("Gõ tiếng Việt\t{}", SETTINGS.hotkey_name()));
-        let checked = if SETTINGS.enabled() { MF_CHECKED } else { 0 };
-        AppendMenuW(m, MF_STRING | checked, ID_TOGGLE, toggle.as_ptr());
-        AppendMenuW(m, MF_STRING, ID_SETTINGS, w!("Bảng điều khiển"));
-        AppendMenuW(m, MF_SEPARATOR, 0, null());
-        AppendMenuW(m, MF_STRING, ID_EXIT, w!("Thoát"));
+        m
+    }
+}
+
+fn show_menu() {
+    apply_menu_theme();
+    let cmd = unsafe {
+        let m = build_menu(&MENU);
+        SetMenuDefaultItem(m, ID_SETTINGS as u32, 0); // việc của nhấp đúp: chữ đậm
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         SetForegroundWindow(wnd());
         let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, wnd(), null());
         PostMessageW(wnd(), WM_NULL, 0, 0);
         DestroyMenu(m);
-        match cmd as usize {
-            ID_TOGGLE => SETTINGS.toggle(),
-            ID_SETTINGS => return settings::show(),
-            ID_EXIT => return quit(),
-            _ => {}
-        }
+        cmd as usize
+    };
+    on_menu(cmd);
+}
+
+fn on_menu(cmd: usize) {
+    let flip = |bit| set_options(SETTINGS.options() ^ bit);
+    match cmd {
+        ID_MACROS => return list_editor::show(Kind::Macro, settings::hwnd()),
+        ID_SETTINGS => return settings::show(),
+        ID_ABOUT => return about(),
+        ID_RESTART => return relaunch(settings::is_open(), autostart::relaunch_same),
+        ID_RESTART_ADMIN => return relaunch(settings::is_open(), autostart::relaunch_elevated),
+        ID_EXIT => return quit(),
+        ID_SPELL => flip(OPT_NO_SPELL),
+        ID_MACRO => flip(OPT_MACRO),
+        ID_EXCLUDE => flip(OPT_NO_EXCLUDE),
+        ID_METHOD.. => settings::set_method(cmd - ID_METHOD),
+        _ => {}
     }
+    settings::refresh();
     trim();
+}
+
+fn about() {
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, Relaxed) {
+        return;
+    }
+    let text = wide(&format!(
+        "gotiengviet x64 - {}\nBộ gõ tiếng Việt cho Windows\n\nhttps://github.com/n3d06/gtv",
+        update::VERSION
+    ));
+    unsafe {
+        MessageBoxW(null_mut(), text.as_ptr(), w!("About gotiengviet"), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND)
+    };
+    OPEN.store(false, Relaxed);
 }
 
 fn on_func_key(n: usize) {
@@ -436,6 +572,8 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
     match msg {
         WM_TRAY => match lp as u32 {
             WM_LBUTTONUP => SETTINGS.toggle(),
+            // Hai lần nhả chuột của nhấp đúp bật rồi tắt, nên E/V giữ nguyên.
+            WM_LBUTTONDBLCLK => settings::show(),
             WM_RBUTTONUP => show_menu(),
             NIN_BALLOONUSERCLICK => update::open_page(),
             _ => {}
