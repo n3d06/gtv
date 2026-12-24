@@ -8,7 +8,7 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Networking::WinHttp::*;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SW_SHOWNORMAL, WM_APP};
-use windows_sys::core::w;
+use windows_sys::core::{PCWSTR, w};
 
 use crate::sys::wide;
 
@@ -82,7 +82,14 @@ pub fn is_dev() -> bool {
 }
 
 pub fn open_page() {
-    let url = w!("https://github.com/n3d06/gtv/releases");
+    open(w!("https://github.com/n3d06/gtv/releases"));
+}
+
+pub fn open_home() {
+    open(w!("https://github.com/n3d06/gtv"));
+}
+
+fn open(url: PCWSTR) {
     unsafe { ShellExecuteW(null_mut(), w!("open"), url, null(), null(), SW_SHOWNORMAL) };
 }
 

@@ -17,7 +17,7 @@ use windows_sys::core::{BOOL, PCWSTR, w};
 
 use crate::sys::{class_of, registry, wide};
 
-pub const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+const STYLE: u32 = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
 const IDI_APP: PCWSTR = 1 as PCWSTR;
 pub const PERSONALIZE: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
 
@@ -159,11 +159,13 @@ pub struct Win {
     pub ctls: &'static [Ctl],
     pub size: (i32, i32),
     pub on_layout: Option<fn(&Win)>,
+    style: u32,
+    /// Cỡ chữ Tahoma ở 96 DPI; 0 là phông của hệ thống.
+    tahoma: i32,
     hwnd: Slot,
     focus: Slot,
     dpi: AtomicU32,
     font: Slot,
-    bold: Slot,
     icon_big: Slot,
     icon_small: Slot,
 }
@@ -217,14 +219,21 @@ impl Win {
             ctls,
             size,
             on_layout,
+            style: STYLE,
+            tahoma: 0,
             hwnd: Slot::new(),
             focus: Slot::new(),
             dpi: AtomicU32::new(96),
             font: Slot::new(),
-            bold: Slot::new(),
             icon_big: Slot::new(),
             icon_small: Slot::new(),
         }
+    }
+
+    pub const fn with(mut self, style: u32, tahoma: i32) -> Self {
+        self.style |= style;
+        self.tahoma = tahoma;
+        self
     }
 
     pub fn hwnd(&self) -> HWND {
@@ -245,10 +254,6 @@ impl Win {
 
     pub fn font(&self) -> HFONT {
         self.font.get()
-    }
-
-    pub fn bold(&self) -> HFONT {
-        self.bold.get()
     }
 
     pub fn scale(&self, v: i32) -> i32 {
@@ -287,13 +292,15 @@ impl Win {
             SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, ncm.cbSize, (&raw mut ncm).cast(), 0, self.dpi())
         };
         if ok != 0 {
-            let font = unsafe { CreateFontIndirectW(&ncm.lfMessageFont) };
-            ncm.lfMessageFont.lfWeight = FW_SEMIBOLD as i32;
-            let bold = unsafe { CreateFontIndirectW(&ncm.lfMessageFont) };
-            for old in [self.font.set(font), self.bold.set(bold)] {
-                if !old.is_null() {
-                    unsafe { DeleteObject(old) };
-                }
+            if self.tahoma > 0 {
+                let face = &mut ncm.lfMessageFont.lfFaceName;
+                face.fill(0);
+                face[..6].copy_from_slice(&wide("Tahoma")[..6]);
+                ncm.lfMessageFont.lfHeight = -self.scale(self.tahoma);
+            }
+            let old = self.font.set(unsafe { CreateFontIndirectW(&ncm.lfMessageFont) });
+            if !old.is_null() {
+                unsafe { DeleteObject(old) };
             }
         }
         for c in self.ctls {
@@ -358,7 +365,7 @@ impl Win {
             }
             let (x, y) = if owner.is_null() { (pt.x, pt.y) } else { (area.left, area.top) };
             let title = wide(title);
-            let w = CreateWindowExW(0, class, title.as_ptr(), STYLE, x, y, 1, 1, owner, null_mut(), inst, null());
+            let w = CreateWindowExW(0, class, title.as_ptr(), self.style, x, y, 1, 1, owner, null_mut(), inst, null());
             if w.is_null() {
                 return false;
             }
@@ -387,7 +394,7 @@ impl Win {
             self.apply_theme();
 
             let mut r = RECT { left: 0, top: 0, right: self.scale(self.size.0), bottom: self.scale(self.size.1) };
-            AdjustWindowRectExForDpi(&mut r, STYLE, 0, 0, self.dpi());
+            AdjustWindowRectExForDpi(&mut r, self.style, 0, 0, self.dpi());
             let (cw, ch) = (r.right - r.left, r.bottom - r.top);
             if owner.is_null() {
                 let mut mi: MONITORINFO = std::mem::zeroed();
@@ -469,9 +476,7 @@ impl Win {
                 Some(0)
             }
             WM_DESTROY => {
-                for s in [&self.font, &self.bold] {
-                    unsafe { DeleteObject(s.set(null_mut())) };
-                }
+                unsafe { DeleteObject(self.font.set(null_mut())) };
                 for s in [&self.icon_big, &self.icon_small] {
                     unsafe { DestroyIcon(s.set(null_mut())) };
                 }

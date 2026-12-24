@@ -43,10 +43,6 @@ pub fn names() -> Vec<String> {
     APPS.read().unwrap().clone()
 }
 
-pub fn count() -> usize {
-    APPS.read().unwrap().len()
-}
-
 pub fn has(exe: &str) -> bool {
     let exe = exe.to_lowercase();
     APPS.read().unwrap().iter().any(|a| a.to_lowercase() == exe)

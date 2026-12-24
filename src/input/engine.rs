@@ -8,6 +8,8 @@ use crate::input::emit::{KeyIn, Req};
 use crate::input::telex::Telex;
 
 pub const WM_GTV_STATE: u32 = WM_APP + 2;
+/// wParam là số của phím chức năng: 1 là F1.
+pub const WM_GTV_FUNC: u32 = WM_APP + 6;
 
 pub const LSHIFT: u32 = 1;
 pub const RSHIFT: u32 = 2;
@@ -32,15 +34,41 @@ pub const fn hotkey(mods: u32, vk: u16) -> u32 {
 }
 
 pub const HOTKEY_DEFAULT: u32 = hotkey(HK_CTRL | HK_SHIFT, 0);
-pub const HOTKEY_PRESETS: [(u32, &str); 3] =
-    [(HOTKEY_DEFAULT, "Ctrl+Shift"), (hotkey(HK_ALT, b'Z' as u16), "Alt+Z"), (hotkey(HK_CTRL, VK_SPACE), "Ctrl+Space")];
+pub const HK_NAMES: [(u32, &str); 4] = [(HK_CTRL, "Ctrl"), (HK_SHIFT, "Shift"), (HK_ALT, "Alt"), (HK_WIN, "Win")];
+
+const fn func_bits(keys: &[u32]) -> u32 {
+    let (mut bits, mut i) = (0, 0);
+    while i < keys.len() {
+        bits |= 1 << (keys[i] - 1);
+        i += 1;
+    }
+    bits
+}
+
+/// Phím chức năng có tác dụng: bit 0 là F1. Nửa trên của giá trị lưu là phím bổ trợ HK_*.
+pub const FUNC_KEYS: u32 = func_bits(&[1, 2, 5, 8, 9, 11, 12]);
+pub const FUNC_DEFAULT: u32 = (HK_CTRL | HK_SHIFT | HK_ALT) << 16 | FUNC_KEYS;
+
+/// Tên phím thường dùng được trong phím chuyển; None là phím không cho chọn.
+pub fn key_name(vk: u16) -> Option<String> {
+    match vk {
+        VK_SPACE => Some("Space".into()),
+        VK_OEM_3 => Some("`".into()),
+        VK_0..=VK_9 | VK_A..=VK_Z => Some((vk as u8 as char).into()),
+        _ => None,
+    }
+}
 
 pub fn hotkey_valid(hk: u32) -> bool {
     let mods = hk >> 16;
     if mods & !(HK_CTRL | HK_SHIFT | HK_ALT | HK_WIN) != 0 {
         return false;
     }
-    if hk & 0xFFFF != 0 { mods & (HK_CTRL | HK_ALT | HK_WIN) != 0 } else { mods.count_ones() >= 2 }
+    if hk & 0xFFFF != 0 {
+        mods & (HK_CTRL | HK_ALT | HK_WIN) != 0 && key_name(hk as u16).is_some()
+    } else {
+        mods.count_ones() >= 2
+    }
 }
 
 pub const OPT_OLD_STYLE: u32 = 1;
@@ -48,13 +76,20 @@ pub const OPT_W_ALONE: u32 = 2;
 pub const OPT_MACRO: u32 = 4;
 pub const OPT_AUTO_UPDATE: u32 = 8;
 pub const OPT_VNI: u32 = 16;
-pub const OPT_ALL: u32 = OPT_OLD_STYLE | OPT_W_ALONE | OPT_MACRO | OPT_AUTO_UPDATE | OPT_VNI;
+pub const OPT_FJWZ: u32 = 32;
+pub const OPT_US_ONLY: u32 = 64;
+pub const OPT_SHOW_PANEL: u32 = 128;
+// Hai mục dưới mặc định bật, nên lưu bit tắt để cài đặt của bản cũ vẫn đúng.
+pub const OPT_NO_PAD: u32 = 256;
+pub const OPT_NO_EXCLUDE: u32 = 512;
+pub const OPT_ALL: u32 = 1023;
 pub const OPT_DEFAULT: u32 = OPT_MACRO | OPT_AUTO_UPDATE;
 
 pub struct Settings {
     enabled: AtomicBool,
     hotkey: AtomicU32,
     options: AtomicU32,
+    func: AtomicU32,
 }
 
 pub static SETTINGS: Settings = Settings::new();
@@ -64,9 +99,21 @@ pub fn set_notify(w: HWND) {
     NOTIFY.store(w, Relaxed);
 }
 
+fn notify(msg: u32, wp: usize) {
+    let w = NOTIFY.load(Relaxed);
+    if !w.is_null() {
+        unsafe { PostMessageW(w, msg, wp, 0) };
+    }
+}
+
 impl Settings {
     pub const fn new() -> Self {
-        Self { enabled: AtomicBool::new(true), hotkey: AtomicU32::new(HOTKEY_DEFAULT), options: AtomicU32::new(0) }
+        Self {
+            enabled: AtomicBool::new(true),
+            hotkey: AtomicU32::new(HOTKEY_DEFAULT),
+            options: AtomicU32::new(0),
+            func: AtomicU32::new(0),
+        }
     }
 
     pub fn enabled(&self) -> bool {
@@ -75,10 +122,7 @@ impl Settings {
 
     pub fn toggle(&self) {
         self.enabled.fetch_xor(true, Relaxed);
-        let w = NOTIFY.load(Relaxed);
-        if !w.is_null() {
-            unsafe { PostMessageW(w, WM_GTV_STATE, 0, 0) };
-        }
+        notify(WM_GTV_STATE, 0);
     }
 
     pub fn hotkey(&self) -> u32 {
@@ -91,9 +135,18 @@ impl Settings {
         }
     }
 
-    pub fn hotkey_name(&self) -> &'static str {
+    pub fn hotkey_name(&self) -> String {
         let hk = self.hotkey();
-        HOTKEY_PRESETS.iter().find(|p| p.0 == hk).unwrap_or(&HOTKEY_PRESETS[0]).1
+        let mods = HK_NAMES.iter().filter(|p| hk >> 16 & p.0 != 0).map(|p| p.1.to_owned());
+        mods.chain(key_name(hk as u16)).collect::<Vec<_>>().join("+")
+    }
+
+    pub fn func(&self) -> u32 {
+        self.func.load(Relaxed)
+    }
+
+    pub fn set_func(&self, v: u32) {
+        self.func.store(v & (0xF << 16 | FUNC_KEYS), Relaxed);
     }
 
     pub fn options(&self) -> u32 {
@@ -247,6 +300,14 @@ impl<H: Host> Engine<H> {
         hk & 0xFFFF != 0 && vk as u32 == hk & 0xFFFF && hk_mods(mods) == hk >> 16
     }
 
+    /// Số của phím chức năng (F1 là 1); dấu cách tính như F12.
+    fn func_key(&self, vk: u16, mods: u32) -> Option<usize> {
+        let func = self.s.func();
+        let i = if vk == VK_SPACE { 11 } else { vk.checked_sub(VK_F1).filter(|i| *i < 12)? };
+        // Không có phím bổ trợ thì thôi: không chiếm F1, dấu cách khi gõ thường.
+        (func >> 16 != 0 && hk_mods(mods) == func >> 16 && func >> i & 1 != 0).then_some(i as usize + 1)
+    }
+
     fn key_in(k: Key) -> KeyIn {
         let flags = if k.extended { KEYEVENTF_EXTENDEDKEY } else { 0 } | if k.up { KEYEVENTF_KEYUP } else { 0 };
         KeyIn { vk: k.vk, scan: k.scan, flags }
@@ -313,6 +374,13 @@ impl<H: Host> Engine<H> {
             }
             return self.swallow(vk);
         }
+        if let Some(n) = self.func_key(vk, mods).filter(|_| !self.win.excluded) {
+            notify(WM_GTV_FUNC, n);
+            if hk_mods(mods) & (HK_ALT | HK_WIN) != 0 {
+                self.mask_alt_win();
+            }
+            return self.swallow(vk);
+        }
         if vk == VK_CAPITAL {
             if !self.caps_down {
                 self.caps = !self.caps;
@@ -333,6 +401,7 @@ impl<H: Host> Engine<H> {
         self.tx.old_style = opts & OPT_OLD_STYLE != 0;
         self.tx.w_alone = opts & OPT_W_ALONE != 0;
         self.tx.vni = opts & OPT_VNI != 0;
+        self.tx.fjwz = opts & OPT_FJWZ != 0;
 
         let shift = mods & SHIFT != 0;
         let edit = if !enabled || self.win.blocked || self.win.excluded || mods & (CTRL | ALT | WIN) != 0 {
@@ -725,9 +794,36 @@ mod tests {
     #[test]
     fn invalid_hotkeys() {
         let s = Settings::new();
-        for hk in [hotkey(0, VK_A), hotkey(HK_SHIFT, VK_A), hotkey(HK_CTRL, 0)] {
+        for hk in [hotkey(0, VK_A), hotkey(HK_SHIFT, VK_A), hotkey(HK_CTRL, 0), hotkey(HK_CTRL, VK_RETURN)] {
             s.set_hotkey(hk);
             assert_eq!(s.hotkey(), HOTKEY_DEFAULT);
         }
+        assert_eq!(s.hotkey_name(), "Ctrl+Shift");
+        s.set_hotkey(hotkey(HK_CTRL | HK_ALT, VK_SPACE));
+        assert_eq!(s.hotkey_name(), "Ctrl+Alt+Space");
+    }
+
+    #[test]
+    fn func_keys() {
+        let mut t = T::new();
+        t.0.s.set_func(FUNC_DEFAULT);
+        assert!(!t.key(VK_F5, false), "F5 thường đi qua");
+        t.key(VK_F5, true);
+        t.hold(VK_LCONTROL, |t| {
+            assert!(!t.key(VK_F5, false), "Ctrl+F5 đi qua");
+            t.key(VK_F5, true);
+            t.hold(VK_LSHIFT, |t| {
+                t.hold(VK_LMENU, |t| {
+                    for (vk, eaten) in [(VK_F5, true), (VK_SPACE, true), (VK_F4, false), (VK_F7, false), (VK_A, false)]
+                    {
+                        assert_eq!(t.key(vk, false), eaten, "{vk}");
+                        assert_eq!(t.key(vk, true), eaten, "{vk}");
+                    }
+                });
+            });
+        });
+        assert!(t.enabled(), "Ctrl+Shift+Alt+F5 không bật/tắt");
+        t.0.s.set_func(FUNC_KEYS);
+        assert!(!t.key(VK_F5, false), "không có phím bổ trợ thì không chiếm F5");
     }
 }

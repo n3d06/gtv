@@ -16,7 +16,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::{PCSTR, PCWSTR, w};
 
 use crate::data::{exclude, macros};
-use crate::input::engine::{self, OPT_AUTO_UPDATE, OPT_DEFAULT, SETTINGS, WM_GTV_STATE};
+use crate::input::engine::{
+    self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_MACRO, OPT_NO_EXCLUDE, OPT_SHOW_PANEL, SETTINGS, WM_GTV_FUNC,
+    WM_GTV_STATE,
+};
 use crate::input::hook;
 use crate::sys::registry::{self, APP_KEY};
 use crate::sys::update::{self, State, WM_GTV_UPDATE};
@@ -52,6 +55,7 @@ static NOTIFIED: Mutex<String> = Mutex::new(String::new());
 
 const HOTKEY: PCWSTR = w!("Hotkey");
 const SOUND_VALUE: PCWSTR = w!("Sound");
+const FUNC: PCWSTR = w!("FuncKeys");
 const OPTIONS: PCWSTR = w!("Options");
 const REOPEN_SETTINGS: PCWSTR = w!("ReopenSettings");
 
@@ -227,11 +231,10 @@ fn play_toggle(on: bool) {
 }
 
 fn load_settings() {
-    if let Some(hk) =
-        registry::get_dword(APP_KEY, HOTKEY).filter(|hk| engine::HOTKEY_PRESETS.iter().any(|p| p.0 == *hk))
-    {
+    if let Some(hk) = registry::get_dword(APP_KEY, HOTKEY) {
         SETTINGS.set_hotkey(hk);
     }
+    SETTINGS.set_func(registry::get_dword(APP_KEY, FUNC).unwrap_or(FUNC_DEFAULT));
     SOUND.store(registry::get_dword(APP_KEY, SOUND_VALUE).is_none_or(|v| v != 0), Relaxed);
     SETTINGS.set_options(registry::get_dword(APP_KEY, OPTIONS).unwrap_or(OPT_DEFAULT));
 }
@@ -254,6 +257,12 @@ pub fn set_hotkey(hk: u32) {
 pub fn set_options(opts: u32) {
     SETTINGS.set_options(opts);
     registry::set_dword(APP_KEY, OPTIONS, SETTINGS.options());
+    check_foreground(); // có thể vừa đổi mục loại trừ
+}
+
+pub fn set_func(v: u32) {
+    SETTINGS.set_func(v);
+    registry::set_dword(APP_KEY, FUNC, SETTINGS.func());
 }
 
 pub fn switch_admin() {
@@ -298,7 +307,7 @@ pub fn quit() {
 
 fn check_foreground() {
     let exe = process::exe_of_window(unsafe { GetForegroundWindow() });
-    let ex = exe.is_some_and(|e| exclude::has(&e));
+    let ex = SETTINGS.options() & OPT_NO_EXCLUDE == 0 && exe.is_some_and(|e| exclude::has(&e));
     hook::pause(ex);
     if EXCLUDED.swap(ex, Relaxed) != ex {
         update_icon(NIM_MODIFY);
@@ -402,6 +411,20 @@ fn show_menu() {
     trim();
 }
 
+fn on_func_key(n: usize) {
+    match n {
+        1 | 2 if SETTINGS.enabled() != (n == 1) => SETTINGS.toggle(),
+        5 => settings::show(),
+        8 => list_editor::show(Kind::Macro, settings::hwnd()),
+        9 | 11 => {
+            set_options(SETTINGS.options() ^ if n == 9 { OPT_MACRO } else { OPT_NO_EXCLUDE });
+            settings::refresh();
+        }
+        12 => check_foreground(), // cài lại hook, bỏ từ đang gõ
+        _ => {}
+    }
+}
+
 extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TRAY => match lp as u32 {
@@ -419,6 +442,7 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             settings::refresh();
             play_toggle(SETTINGS.enabled());
         }
+        WM_GTV_FUNC => on_func_key(wp),
         WM_SETTINGCHANGE if window::is_color_change(lp) => {
             make_icons();
             update_icon(NIM_MODIFY);
@@ -503,7 +527,7 @@ pub fn run(manual: bool) -> bool {
         check_foreground();
         let reopen = registry::exists(APP_KEY, REOPEN_SETTINGS);
         registry::delete(APP_KEY, REOPEN_SETTINGS);
-        if reopen && manual {
+        if reopen && manual || SETTINGS.options() & OPT_SHOW_PANEL != 0 {
             settings::show();
         }
 

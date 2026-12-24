@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::data::{exclude, macros};
 use crate::input::emit::{self, Req};
-use crate::input::engine::{Engine, Host, Key, SETTINGS, Window};
+use crate::input::engine::{Engine, Host, Key, OPT_NO_EXCLUDE, OPT_NO_PAD, OPT_US_ONLY, SETTINGS, Window};
 use crate::log::{self, KeyEvent};
 use crate::sys::process::{self, Process};
 
@@ -32,6 +32,8 @@ const PAD_APPS: [&str; 10] = [
     "explorer.exe",
     "excel.exe",
 ];
+
+const LAYOUT_US: usize = 0x0409;
 
 const MOD_VKS: [u16; 8] = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
 
@@ -66,16 +68,21 @@ impl Host for System {
             return Window { blocked: !elevated, ..Window::default() };
         };
         let exe = p.exe_name().unwrap_or_default();
+        let opts = SETTINGS.options();
         Window {
             blocked: !elevated && p.elevated() != Some(false),
-            pad: PAD_APPS.iter().any(|a| a.eq_ignore_ascii_case(&exe)),
-            excluded: !exe.is_empty() && exclude::has(&exe),
+            pad: opts & OPT_NO_PAD == 0 && PAD_APPS.iter().any(|a| a.eq_ignore_ascii_case(&exe)),
+            excluded: opts & OPT_NO_EXCLUDE == 0 && !exe.is_empty() && exclude::has(&exe),
         }
     }
 
     fn types_ascii(&self, vk: u16, w: HWND) -> bool {
         unsafe {
             let hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, null_mut()));
+            // Nửa trên của HKL là bàn phím, nửa dưới là ngôn ngữ nhập.
+            if SETTINGS.options() & OPT_US_ONLY != 0 && hkl as usize >> 16 & 0xFFFF != LAYOUT_US {
+                return false;
+            }
             MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, hkl) & 0x7FFF_FFFF == vk as u32
         }
     }

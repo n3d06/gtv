@@ -55,6 +55,8 @@ pub struct Telex {
     pub old_style: bool,
     pub w_alone: bool,
     pub vni: bool,
+    /// Nhận f, j, w, z làm phụ âm đầu: fòng, jì.
+    pub fjwz: bool,
     ch: Vec<Ch>,
     tone: usize,
     dead: bool,
@@ -138,7 +140,8 @@ impl Telex {
             ns = 2;
         }
         let ne = ns + ch[ns..].iter().take_while(|x| is_vowel(x.c)).count();
-        let valid = in_set(letters(0, ns), INITIALS)
+        let foreign = self.fjwz && ns == 1 && matches!(ch[0].c, b'f' | b'j' | b'w' | b'z');
+        let valid = (foreign || in_set(letters(0, ns), INITIALS))
             && if ne == ns {
                 ne == ch.len()
             } else {
@@ -683,6 +686,15 @@ mod tests {
             ],
             || Telex { vni: true, ..Telex::new() },
         );
+    }
+
+    #[test]
+    fn fjwz() {
+        check(
+            &[("fongf", "fòng"), ("jif", "jì"), ("zoo", "zô"), ("was", "wá"), ("ww", "ww"), ("as", "á"), ("fr", "fr")],
+            || Telex { fjwz: true, ..Telex::new() },
+        );
+        check(&[("fongf", "fongf"), ("zoo", "zoo")], Telex::new);
     }
 
     fn fuzz(vni: bool) {

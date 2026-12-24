@@ -82,10 +82,6 @@ pub fn list() -> Vec<Macro> {
     MACROS.read().unwrap().clone()
 }
 
-pub fn count() -> usize {
-    MACROS.read().unwrap().len()
-}
-
 pub fn lookup(word: &str) -> Option<String> {
     find(&MACROS.read().unwrap(), word)
 }
