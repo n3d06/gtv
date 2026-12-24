@@ -9,6 +9,8 @@ struct Fake {
     replays: usize,
     win: Window,
     non_latin: bool,
+    sheet: bool,
+    fixes: Vec<Fix>,
 }
 
 impl Fake {
@@ -44,6 +46,7 @@ impl Host for Fake {
         let n = self.field.len().saturating_sub(r.backspaces);
         self.field.truncate(n);
         self.field.extend(r.text.chars());
+        self.fixes.push(r.fix);
         if let Some(k) = r.key {
             self.replays += 1;
             if k.flags & KEYEVENTF_KEYUP == 0 {
@@ -61,9 +64,14 @@ impl Host for Fake {
     fn expand(&self, word: &str) -> Option<String> {
         match word {
             "ko" => Some("không".into()),
+            "k2" => Some("khóa 2".into()),
+            "2a1" => Some("lớp 2A1".into()),
             "vn" => Some("Cộng hòa xã hội chủ nghĩa Việt Nam độc lập".into()),
             _ => None,
         }
+    }
+    fn is_sheet(&self, _: HWND) -> bool {
+        self.sheet
     }
 }
 
@@ -210,6 +218,42 @@ fn macros() {
     assert_eq!(t.fresh().typ("ko").tap(VK_RETURN).field(), "không");
     t.opts(0);
     check(&mut t, &[("ko ", "ko ")]);
+}
+
+#[test]
+fn macros_with_digits() {
+    let cases = [
+        ("k2 ", "khóa 2 "),
+        ("a k2 ", "a khóa 2 "),
+        ("k2<2 ", "khóa 2 "),
+        ("k23< ", "khóa 2 "),
+        ("k2b< ", "khóa 2 "),
+        ("k2<o ", "không "),
+        ("k22 ", "k22 "),
+        ("ak2 ", "ak2 "),
+        ("k 2 ", "k 2 "),
+        ("2ko ", "2không "),
+    ];
+    let mut t = T::new();
+    for vni in [0, OPT_VNI] {
+        t.opts(OPT_MACRO | vni);
+        check(&mut t, &cases);
+    }
+    t.opts(OPT_MACRO);
+    check(&mut t, &[("2a1.", "lớp 2A1.")]);
+    assert_eq!(t.fresh().typ("k").tap(VK_NUMPAD2).field(), "k");
+    t.0.host.field.push('2');
+    assert_eq!(t.typ(" ").field(), "khóa 2 ", "phím số bên phải");
+}
+
+#[test]
+fn select_fix_not_in_sheets() {
+    let mut t = T::new();
+    t.0.host.win.fix = Fix::Select;
+    t.typ("as");
+    t.0.host.sheet = true;
+    t.typ(" as");
+    assert_eq!(t.0.host.fixes, [Fix::Select, Fix::Pad]);
 }
 
 #[test]

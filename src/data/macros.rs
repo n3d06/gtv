@@ -18,7 +18,7 @@ const LINE_BREAKS: [char; 2] = ['⏎', '\u{FFFE}'];
 
 impl Macro {
     pub fn new(key: &str, value: &str) -> Option<Self> {
-        let ok = !key.is_empty() && !value.is_empty() && key.chars().all(char::is_alphabetic);
+        let ok = !value.is_empty() && key.chars().all(char::is_alphanumeric) && key.chars().any(char::is_alphabetic);
         ok.then(|| Self { key: key.to_owned(), value: value.to_owned() })
     }
 
@@ -54,7 +54,7 @@ pub fn parse(text: &str) -> Vec<Macro> {
 }
 
 fn match_case(word: &str, value: &str) -> String {
-    if word.chars().count() > 1 && !word.chars().any(char::is_lowercase) {
+    if word.chars().filter(|c| c.is_alphabetic()).count() > 1 && !word.chars().any(char::is_lowercase) {
         return value.to_uppercase();
     }
     let mut chars = value.chars();

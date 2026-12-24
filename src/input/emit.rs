@@ -20,6 +20,7 @@ pub const MAGIC_END: usize = 0x4754_5622;
 const PAD: u16 = b' ' as u16;
 
 const PASTE_WAIT: Duration = Duration::from_millis(30);
+const SEND_TRIES: usize = 11;
 const CLIP_HOLD: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy)]
@@ -99,6 +100,20 @@ fn with_shift(ins: &mut Vec<INPUT>, vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS
     }
 }
 
+fn deliver<T>(ins: &[T], mut send: impl FnMut(&[T]) -> usize) -> usize {
+    let mut sent = 0;
+    for i in 0..SEND_TRIES {
+        if i > 0 {
+            thread::sleep(Duration::from_millis(1));
+        }
+        sent += send(&ins[sent..]);
+        if sent >= ins.len() {
+            break;
+        }
+    }
+    sent
+}
+
 fn send(r: &Req, clip: &mut Clip) {
     let mut ins = Vec::new();
     match r.fix {
@@ -130,10 +145,10 @@ fn send(r: &Req, clip: &mut Clip) {
         return;
     };
     last.Anonymous.ki.dwExtraInfo = MAGIC_END;
-    let n = ins.len() as u32;
-    let sent = unsafe { SendInput(n, ins.as_ptr(), size_of::<INPUT>() as i32) };
-    SENT.fetch_add(sent, Relaxed);
-    if sent != n {
+    let sent = deliver(&ins, |rest| unsafe { SendInput(rest.len() as u32, rest.as_ptr(), size_of::<INPUT>() as i32) }
+        as usize);
+    SENT.fetch_add(sent as u32, Relaxed);
+    if sent != ins.len() {
         passed();
     }
     if pasted {
@@ -172,3 +187,6 @@ pub fn pending() -> bool {
 pub fn sent_events() -> u32 {
     SENT.load(Relaxed)
 }
+
+#[cfg(test)]
+mod tests;

@@ -3,7 +3,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::Relaxed};
 
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::Dialogs::*;
@@ -498,9 +498,21 @@ impl Win {
         true
     }
 
+    fn cloak(&self, on: bool) {
+        let on = on as BOOL;
+        unsafe { DwmSetWindowAttribute(self.hwnd(), DWMWA_CLOAK as u32, (&raw const on).cast(), 4) };
+    }
+
     pub fn show(&self, focus_id: i32) {
+        // Vẽ xong mới cho thấy, không thì nháy trắng ở nền tối.
+        self.cloak(true);
         unsafe {
             ShowWindow(self.hwnd(), SW_SHOW);
+            let all = RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW;
+            RedrawWindow(self.hwnd(), null(), null_mut(), all);
+        }
+        self.cloak(false);
+        unsafe {
             SetForegroundWindow(self.hwnd());
             SetFocus(self.item(focus_id));
         }

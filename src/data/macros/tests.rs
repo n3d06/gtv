@@ -14,7 +14,8 @@ fn separators() {
     assert_eq!(parse_line("mn -5 do"), m("mn", "-5 do"), "dấu - dính chữ là nội dung");
     assert_eq!(parse_line("  ab - cd ef  "), m("ab", "cd ef"));
     assert_eq!(parse_line("đc - được"), m("đc", "được"));
-    for bad in ["ef", "op -", "ab -", "   ", "k2 - không", "a.b - x"] {
+    assert_eq!(parse_line("k2 - khóa 2"), m("k2", "khóa 2"));
+    for bad in ["ef", "op -", "ab -", "   ", "12 - không", "a.b - x"] {
         assert_eq!(parse_line(bad), None, "{bad}");
     }
 }
@@ -42,6 +43,7 @@ fn lookup_matches_case() {
     assert_eq!(find(&list, "Ab").as_deref(), Some("Một hai"));
     assert_eq!(find(&list, "AB").as_deref(), Some("MỘT HAI"));
     assert_eq!(find(&list, "Đg").as_deref(), Some("Được"));
+    assert_eq!(find(&parse("k2 khóa hai"), "K2").as_deref(), Some("Khóa hai"));
     assert_eq!(find(&list, "a"), None, "không khớp một phần");
     assert_eq!(find(&list, "xy"), None);
 }

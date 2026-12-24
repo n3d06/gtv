@@ -77,6 +77,8 @@ pub struct Telex {
     gap: u8,
     /// Các phím đã gõ của từ; None khi đã xóa lùi giữa từ có dấu nên không biết phím nào còn.
     raw: Option<String>,
+    /// Phần đầu của từ, tới chữ số cuối cùng: "k2" trong "k2a". Chỉ dùng để tra gõ tắt.
+    head: String,
     prev_raw: Option<String>,
 }
 
@@ -126,6 +128,7 @@ impl Telex {
         self.dead = false;
         self.gap = 0;
         self.raw = Some(String::new());
+        self.head.clear();
     }
 
     pub fn restore(&mut self) -> Option<Edit> {
@@ -179,7 +182,18 @@ impl Telex {
         (!self.dead && !self.ch.is_empty()).then(|| self.render().into_iter().collect())
     }
 
+    pub fn word_with_digits(&self) -> Option<String> {
+        (!self.dead && !self.head.is_empty()).then(|| self.head.chars().chain(self.render()).collect())
+    }
+
+    pub fn digit(&mut self, d: char) {
+        let head = self.word_with_digits().or_else(|| self.word()).unwrap_or_default();
+        self.break_word();
+        self.head = head + d.encode_utf8(&mut [0; 4]);
+    }
+
     pub fn break_word(&mut self) {
+        self.head.clear();
         if self.dead {
             self.reset();
             return;
@@ -436,7 +450,7 @@ impl Telex {
         };
         let full = self.ch.len() >= MAX_CHARS - 1;
         if digit && (self.dead || full) {
-            self.break_word();
+            self.digit(wc);
             return None;
         }
         if self.dead {
@@ -451,7 +465,7 @@ impl Telex {
         let old = self.render();
         if !self.apply(c, up) {
             if digit {
-                self.break_word();
+                self.digit(wc);
                 return None;
             }
             self.append(c, up);
@@ -472,12 +486,17 @@ impl Telex {
             return None;
         }
         if self.ch.is_empty() {
+            self.head.pop();
             if self.gap > 0 {
                 self.gap -= 1;
                 if self.gap == 0 {
                     self.ch.clone_from(&self.prev);
                     self.tone = self.prev_tone;
                     self.raw.clone_from(&self.prev_raw);
+                    let word = self.word().unwrap_or_default();
+                    if self.head.ends_with(&word) {
+                        self.head.truncate(self.head.len() - word.len());
+                    }
                 }
             }
             return None;

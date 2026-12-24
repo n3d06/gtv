@@ -11,6 +11,7 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows_sys::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RegisterRawInputDevices};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::{PCSTR, PCWSTR, w};
@@ -46,6 +47,8 @@ const TIMER_TRIM: usize = 2;
 const TIMER_FILES: usize = 3;
 const TIMER_UPDATE: usize = 4;
 const TIMER_ICON: usize = 5;
+const TIMER_HOOK: usize = 6;
+const HOOK_WAIT_MS: u32 = 300;
 const UPDATE_FIRST_MS: u32 = 30 * 1000;
 const UPDATE_PERIOD_MS: u32 = 24 * 60 * 60 * 1000;
 const SS: i32 = 4;
@@ -578,6 +581,12 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             play_toggle(SETTINGS.enabled());
         }
         WM_GTV_FUNC => on_func_key(wp),
+        WM_INPUT => {
+            if hook::is_silent() {
+                unsafe { SetTimer(w, TIMER_HOOK, HOOK_WAIT_MS, None) };
+            }
+            return unsafe { DefWindowProcW(w, msg, wp, lp) };
+        }
         WM_SETTINGCHANGE if window::is_color_change(lp) => {
             make_icons();
             update_icon(NIM_MODIFY);
@@ -585,6 +594,10 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
         WM_TIMER => match wp {
             TIMER_FILES => reload_files(),
             TIMER_ICON => add_icon(),
+            TIMER_HOOK => {
+                unsafe { KillTimer(w, TIMER_HOOK) };
+                hook::recover();
+            }
             TIMER_UPDATE => {
                 unsafe { SetTimer(w, TIMER_UPDATE, UPDATE_PERIOD_MS, None) };
                 auto_check_update();
@@ -643,6 +656,8 @@ pub fn run(manual: bool) -> bool {
         ChangeWindowMessageFilterEx(w, TASKBAR_CREATED.load(Relaxed), MSGFLT_ALLOW, null_mut());
         ChangeWindowMessageFilterEx(w, WM_GTV_SHOW, MSGFLT_ALLOW, null_mut());
         engine::set_notify(w);
+        let keyboard = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 6, dwFlags: RIDEV_INPUTSINK, hwndTarget: w };
+        RegisterRawInputDevices(&keyboard, 1, size_of::<RAWINPUTDEVICE>() as u32);
         add_icon();
         SetTimer(w, TIMER_TRIM_ONCE, 3000, None);
         SetTimer(w, TIMER_TRIM, 60 * 1000, None);

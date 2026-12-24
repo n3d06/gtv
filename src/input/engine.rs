@@ -191,6 +191,7 @@ pub trait Host {
     fn window(&self, w: HWND) -> Window;
     fn types_ascii(&self, vk: u16, w: HWND) -> bool;
     fn expand(&self, word: &str) -> Option<String>;
+    fn is_sheet(&self, w: HWND) -> bool;
 }
 
 #[derive(Clone, Copy, Default)]
@@ -360,7 +361,12 @@ impl<H: Host> Engine<H> {
     }
 
     fn fix(&self, backspaces: usize) -> Fix {
-        if backspaces > 0 { self.win.fix } else { Fix::None }
+        match self.win.fix {
+            _ if backspaces == 0 => Fix::None,
+            // Shift+Trái trong bảng tính là chọn ô.
+            Fix::Select if self.fg.is_some_and(|w| self.host.is_sheet(w)) => Fix::Pad,
+            fix => fix,
+        }
     }
 
     fn restore_wrong(&mut self, k: Key) -> bool {
@@ -413,13 +419,12 @@ impl<H: Host> Engine<H> {
         if self.s.options() & OPT_MACRO == 0 || !ends_macro(k.vk) {
             return false;
         }
-        let Some(word) = self.tx.word() else {
+        let words = [self.tx.word_with_digits(), self.tx.word()];
+        let found = words.into_iter().flatten().find_map(|w| Some((w.chars().count(), self.host.expand(&w)?)));
+        let Some((backspaces, text)) = found else {
             return false;
         };
-        let Some(text) = self.host.expand(&word) else {
-            return false;
-        };
-        let req = Req { backspaces: word.chars().count(), text, key: Some(Self::key_in(k)), fix: self.win.fix };
+        let req = Req { backspaces, text, key: Some(Self::key_in(k)), fix: self.fix(backspaces) };
         if !self.host.push(req) {
             return false;
         }
@@ -536,8 +541,17 @@ impl<H: Host> Engine<H> {
             } else {
                 self.tx.key(c.to_ascii_lowercase())
             }
-        } else if self.tx.vni && (VK_0..=VK_9).contains(&vk) && !shift && self.host.types_ascii(vk, fg) {
-            self.tx.key(vk as u8 as char)
+        } else if (VK_0..=VK_9).contains(&vk) && !shift && self.host.types_ascii(vk, fg) {
+            let d = vk as u8 as char;
+            if self.tx.vni {
+                self.tx.key(d)
+            } else {
+                self.tx.digit(d);
+                None
+            }
+        } else if (VK_NUMPAD0..=VK_NUMPAD9).contains(&vk) {
+            self.tx.digit((b'0' + (vk - VK_NUMPAD0) as u8) as char);
+            None
         } else if self.expand_macro(k) || self.restore_wrong(k) {
             return true;
         } else if inserts_one_char(vk) {

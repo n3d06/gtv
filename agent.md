@@ -56,7 +56,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - Cài đặt: registry `HKCU\Software\gotiengviet`.
 - Danh sách: `%APPDATA%\gotiengviet\macro.txt` và `exclude.txt`, cứ 3 giây kiểm tra một lần và tự nạp lại nếu bị sửa ngoài app. File được ghi ra `.tmp` rồi mới thay file cũ.
 - `OPT_NO_*`, `OPT_OLD_STYLE`, `OPT_STRICT_MARKS` là bit **tắt** của mục mặc định bật. Nhờ vậy cài đặt của bản cũ vẫn đúng. Thêm tùy chọn mới thì dùng bit mới, không đổi nghĩa bit cũ, và cập nhật `OPT_ALL`.
-- Mỗi dòng `macro.txt` là `chữ tắt - nội dung`. Chỗ xuống dòng ghi là `⏎`. Cũng đọc được `:`, `=`, và `||` của EVKey. Chữ tắt chỉ gồm chữ cái, vì số và dấu câu làm kết thúc từ.
+- Mỗi dòng `macro.txt` là `chữ tắt - nội dung`. Chỗ xuống dòng ghi là `⏎`. Cũng đọc được `:`, `=`, và `||` của EVKey. Chữ tắt gồm chữ cái và chữ số, có ít nhất một chữ cái. Với VNI, phím số nào đang là dấu thì vẫn thành dấu, nên `2a1` không gõ ra được.
 
 ## Luật đặt dấu dễ nhầm
 
@@ -74,18 +74,22 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - Thanh địa chỉ và Excel bôi đen phần gợi ý, nên Backspace đầu chỉ xóa phần đó. `Fix::Pad` gõ thêm dấu cách rồi xóa thêm một chữ. `Fix::Select` dùng Shift+Trái, không dùng được cho Excel vì ở đó là chọn ô.
 - Gửi qua clipboard: mượn clipboard, dán bằng Shift+Insert, ngừng gõ 0,5 giây thì trả lại. Không sao lưu được nội dung cũ thì gửi như thường. Người dùng vừa chép thứ khác thì giữ thứ mới.
 - Xuống dòng trong gõ tắt gửi bằng Shift+Enter, vì Enter làm app chat gửi tin đi.
+- `SendInput` gửi thiếu thì gửi tiếp phần còn lại, tối đa 11 lần, cách nhau 1 ms.
+- "Gợi ý 2" dùng Shift+Trái. Tiêu đề cửa sổ là bảng tính (Google Sheets, Excel Online) thì đổi sang ký tự tạm, vì ở đó Shift+Trái là chọn ô.
 - Phục hồi từ phải chờ nhả hết phím bổ trợ, vì Backspace khi còn giữ Ctrl, Alt là lệnh khác.
 - Quyền thường không gửi được phím vào cửa sổ quyền admin.
 
 ## Hook
 
 - Hàm hook phải trả về nhanh. Windows có thể lặng lẽ gỡ hook chậm, nên đổi cửa sổ là cài lại hook.
+- Raw Input báo có phím mà hook im hơn 0,5 giây thì chờ thêm 0,3 giây; hook vẫn im thì cài lại. Phím làm lộ ra hook chết không được bỏ dấu.
 - Không thấy lúc nhả phím khi có Win+L hoặc UAC, nên phải đối chiếu lại phím bổ trợ đang giữ.
 - Bàn phím không phải Latin, hoặc AZERTY ở hàng số, cho ra chữ khác mã phím: `types_ascii` lo việc này.
 
 ## Giao diện
 
 - Tọa độ trong `CTLS` là pixel ở 96 DPI; `Win` tự nhân tỉ lệ. Bảng điều khiển và bảng gõ tắt lấy vị trí theo EVKey.
+- `Win::show` che cửa sổ (DWM cloak) tới khi vẽ xong, để không nháy trắng ở nền tối.
 - Trong `settings.rs`, số của control cho biết tab: 100 là Cơ bản, 200 là Phím tắt, 300 là Hệ thống. Mục chưa làm thì khai báo bằng `off(...)` để mờ đi.
 - Bảng điều khiển đổi mục nào lưu ngay mục đó. Riêng bảng gõ tắt chỉ ghi khi bấm Lưu, và khóa cửa sổ chủ để việc hỏi lưu không bị bỏ qua.
 - Theme của Windows luôn vẽ chữ ô chọn màu đen, nên nền tối phải tự vẽ chữ.

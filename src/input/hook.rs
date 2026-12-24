@@ -1,11 +1,12 @@
 use std::cell::RefCell;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
@@ -15,7 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::data::{exclude, macros};
 use crate::input::emit::{self, Fix, Req};
 use crate::input::engine::{Engine, Host, Key, OPT_NO_EXCLUDE, OPT_NO_PAD, OPT_SELECT, OPT_US_ONLY, SETTINGS, Window};
-use crate::log::{self, KeyEvent};
+use crate::log::{self, KeyEvent, log};
 use crate::sys::process::{self, Process};
 
 const WM_HOOK_PAUSE: u32 = WM_APP + 4;
@@ -36,12 +37,20 @@ const PAD_APPS: [&str; 10] = [
 const SELECT_APPS: [&str; 7] =
     ["chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe", "browser.exe", "whale.exe"];
 
+const SHEET_TITLES: [&str; 4] = ["- google sheets", "- google trang tính", "- microsoft excel", ".xlsx"];
+
+const SILENT_MS: u32 = 500;
+
 const LATIN_LANGS: [usize; 2] = [0x09, 0x2A];
 
 const MOD_VKS: [u16; 8] = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
 
 static THREAD: AtomicU32 = AtomicU32::new(0);
 static SKIPPED_SELF: AtomicU32 = AtomicU32::new(0);
+static PAUSED: AtomicBool = AtomicBool::new(false);
+static SEEN: AtomicU32 = AtomicU32::new(0);
+static SEEN_TICK: AtomicU32 = AtomicU32::new(0);
+static SUSPECT: AtomicU32 = AtomicU32::new(u32::MAX);
 
 struct System;
 
@@ -99,6 +108,17 @@ impl Host for System {
     fn expand(&self, word: &str) -> Option<String> {
         macros::lookup(word)
     }
+
+    fn is_sheet(&self, w: HWND) -> bool {
+        let mut buf = [0u16; 1024];
+        let n = unsafe { GetWindowTextW(w, buf.as_mut_ptr(), buf.len() as i32) };
+        is_sheet_title(&String::from_utf16_lossy(&buf[..n.max(0) as usize]))
+    }
+}
+
+fn is_sheet_title(title: &str) -> bool {
+    let title = title.to_lowercase();
+    SHEET_TITLES.iter().any(|s| title.contains(s))
 }
 
 struct State {
@@ -165,6 +185,8 @@ impl State {
 
 extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
+        SEEN.fetch_add(1, Relaxed);
+        SEEN_TICK.store(unsafe { GetTickCount() }, Relaxed);
         let k = unsafe { &*(lp as *const KBDLLHOOKSTRUCT) };
         if k.dwExtraInfo == emit::MAGIC || k.dwExtraInfo == emit::MAGIC_END {
             SKIPPED_SELF.fetch_add(1, Relaxed);
@@ -220,12 +242,30 @@ pub fn start() -> bool {
 }
 
 pub fn pause(on: bool) {
+    PAUSED.store(on, Relaxed);
     let tid = THREAD.load(Relaxed);
     if tid != 0 {
         unsafe { PostThreadMessageW(tid, WM_HOOK_PAUSE, on as usize, 0) };
     }
 }
 
+/// Raw Input vừa báo có phím; true là hook đã im lâu, cần gọi recover() sau một nhịp chờ.
+pub fn is_silent() -> bool {
+    let seen = SEEN.load(Relaxed);
+    let silent = unsafe { GetTickCount() }.wrapping_sub(SEEN_TICK.load(Relaxed)) > SILENT_MS;
+    !PAUSED.load(Relaxed) && silent && SUSPECT.swap(seen, Relaxed) != seen
+}
+
+pub fn recover() {
+    if SEEN.load(Relaxed) == SUSPECT.load(Relaxed) && !PAUSED.load(Relaxed) {
+        log!("hook im lặng, cài lại");
+        pause(false);
+    }
+}
+
 pub fn skipped_self() -> u32 {
     SKIPPED_SELF.load(Relaxed)
 }
+
+#[cfg(test)]
+mod tests;

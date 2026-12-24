@@ -122,7 +122,7 @@ fn focus_key() {
 fn add() {
     let (key, value) = read_entry();
     let Some(m) = Macro::new(&key, &value) else {
-        window::warn(WIN.hwnd(), "Chữ tắt chỉ gồm chữ cái, không có số, dấu cách hay dấu câu.");
+        window::warn(WIN.hwnd(), "Chữ tắt chỉ gồm chữ cái và chữ số, có ít nhất một chữ cái.");
         return focus_key();
     };
     TABLE.with_borrow_mut(|t| put(t, m));
