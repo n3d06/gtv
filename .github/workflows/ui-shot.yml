@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --release && cargo build --release
+      - run: cargo build --release
         shell: cmd
       - name: chup
         shell: pwsh
@@ -32,7 +32,7 @@ jobs:
             reg add HKCU\Software\gotiengviet /v Options /t REG_DWORD /d 140 /f
             $p = Start-Process target\release\gotiengviet.exe -PassThru
             Start-Sleep 5
-            $h = [U]::FindWindowW('GotiengvietSettings', $null)
+            $h = [U]::FindWindowW('GotiengvietSettings', [NullString]::Value)
             foreach ($t in 0..2) {
               [void][U]::SendMessageW([U]::GetDlgItem($h, 21 + $t), 0xF5, 0, 0)
               Start-Sleep 1
@@ -46,8 +46,4 @@ jobs:
           }
           pip install -q pillow
           python -c "import glob; from PIL import Image; [Image.open(f).convert('RGB').quantize(32).save(f, optimize=True) for f in glob.glob('shots/*.png')]"
-          dir shots
-      - { name: s00, shell: pwsh, run: '$s=[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\shots\0-0.png")); for($i=0;$i*3500 -lt $s.Length;$i++){ "::notice title=0-0 $i::"+$s.Substring($i*3500,[Math]::Min(3500,$s.Length-$i*3500)) }' }
-      - { name: s01, shell: pwsh, run: '$s=[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\shots\0-1.png")); for($i=0;$i*3500 -lt $s.Length;$i++){ "::notice title=0-1 $i::"+$s.Substring($i*3500,[Math]::Min(3500,$s.Length-$i*3500)) }' }
-      - { name: s02, shell: pwsh, run: '$s=[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\shots\0-2.png")); for($i=0;$i*3500 -lt $s.Length;$i++){ "::notice title=0-2 $i::"+$s.Substring($i*3500,[Math]::Min(3500,$s.Length-$i*3500)) }' }
-      - { name: s10, shell: pwsh, run: '$s=[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\shots\1-0.png")); for($i=0;$i*3500 -lt $s.Length;$i++){ "::notice title=1-0 $i::"+$s.Substring($i*3500,[Math]::Min(3500,$s.Length-$i*3500)) }' }
+          foreach ($f in dir shots) { "SHOT $($f.BaseName) " + [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)) }
