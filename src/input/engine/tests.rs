@@ -61,14 +61,15 @@ impl Host for Fake {
     fn types_ascii(&self, _: u16, _: HWND) -> bool {
         !self.non_latin
     }
-    fn expand(&self, word: &str) -> Option<String> {
-        match word {
-            "ko" => Some("không".into()),
-            "k2" => Some("khóa 2".into()),
-            "2a1" => Some("lớp 2A1".into()),
-            "vn" => Some("Cộng hòa xã hội chủ nghĩa Việt Nam độc lập".into()),
-            _ => None,
-        }
+    fn expand(&self, word: &str) -> Option<Expansion> {
+        let text = match word {
+            "ko" => "không".into(),
+            "k2" => "khóa 2".into(),
+            "2a1" => "lớp 2A1".into(),
+            "vn" => "Cộng hòa xã hội chủ nghĩa Việt Nam độc lập".into(),
+            _ => return None,
+        };
+        Some(Expansion { text, vars: None })
     }
     fn is_sheet(&self, _: HWND) -> bool {
         self.sheet

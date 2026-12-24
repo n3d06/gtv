@@ -13,6 +13,7 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use crate::data::macros::Expansion;
 use crate::data::{exclude, macros};
 use crate::input::emit::{self, Fix, Req};
 use crate::input::engine::{Engine, Host, Key, OPT_NO_EXCLUDE, OPT_NO_PAD, OPT_SELECT, OPT_US_ONLY, SETTINGS, Window};
@@ -105,7 +106,7 @@ impl Host for System {
         }
     }
 
-    fn expand(&self, word: &str) -> Option<String> {
+    fn expand(&self, word: &str) -> Option<Expansion> {
         macros::lookup(word)
     }
 

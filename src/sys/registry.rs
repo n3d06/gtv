@@ -10,6 +10,7 @@ use windows_sys::core::{PCWSTR, w};
 use crate::sys::wide;
 
 pub const APP_KEY: PCWSTR = w!("Software\\gotiengviet");
+pub const COUNTERS: PCWSTR = w!("Software\\gotiengviet\\Counters");
 
 pub fn get_dword(key: PCWSTR, name: PCWSTR) -> Option<u32> {
     let mut v = 0u32;

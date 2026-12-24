@@ -1,17 +1,27 @@
 use std::sync::{Mutex, RwLock};
 
 use crate::data::list_file::{self, ListFile};
+use crate::data::vars::{self, Case};
+use crate::sys::{registry, wide};
 
 const HEADER: &str = "# Gõ tắt: mỗi dòng là chữ tắt rồi nội dung, ví dụ: vn Việt Nam hoặc vn - Việt Nam\r\n\
                       # Nội dung nhiều dòng thì viết ⏎ ở chỗ xuống dòng.\r\n\
                       # Gõ chữ tắt rồi dấu cách, dấu câu hoặc Enter là bộ gõ thay bằng nội dung.\r\n\
                       # Gõ chữ tắt viết hoa thì nội dung viết hoa theo. Dòng bắt đầu bằng # là chú thích.\r\n\
+                      # Nội dung có thể chứa biến, ví dụ %dd/MM/yyyy% là ngày hôm nay. Nút Chèn biến có danh sách.\r\n\
                       # Sửa trong bảng điều khiển sẽ ghi lại cả file, chú thích riêng sẽ mất.\r\n";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Macro {
     pub key: String,
     pub value: String,
+}
+
+/// Có `vars` thì `text` còn nguyên biến; luồng gửi phím mới tính, vì đọc clipboard có thể chậm.
+#[derive(Debug, PartialEq)]
+pub struct Expansion {
+    pub text: String,
+    pub vars: Option<(String, Case)>,
 }
 
 const LINE_BREAKS: [char; 2] = ['⏎', '\u{FFFE}'];
@@ -53,20 +63,18 @@ pub fn parse(text: &str) -> Vec<Macro> {
     list_file::lines(text).filter_map(parse_line).collect()
 }
 
-fn match_case(word: &str, value: &str) -> String {
-    if word.chars().filter(|c| c.is_alphabetic()).count() > 1 && !word.chars().any(char::is_lowercase) {
-        return value.to_uppercase();
-    }
-    let mut chars = value.chars();
-    match (word.chars().next().is_some_and(char::is_uppercase), chars.next()) {
-        (true, Some(first)) => first.to_uppercase().chain(chars).collect(),
-        _ => value.to_owned(),
-    }
+fn find<'a>(list: &'a [Macro], word: &str) -> Option<&'a Macro> {
+    let w = word.to_lowercase();
+    list.iter().find(|m| m.key.to_lowercase() == w)
 }
 
-fn find(list: &[Macro], word: &str) -> Option<String> {
-    let w = word.to_lowercase();
-    list.iter().find(|m| m.key.to_lowercase() == w).map(|m| match_case(word, &m.value))
+fn expand(m: &Macro, word: &str) -> Expansion {
+    let case = Case::of(word);
+    if vars::has(&m.value) {
+        Expansion { text: m.value.clone(), vars: Some((m.key.clone(), case)) }
+    } else {
+        Expansion { text: case.apply(&m.value), vars: None }
+    }
 }
 
 fn load(f: &ListFile) {
@@ -93,8 +101,18 @@ pub fn list() -> Vec<Macro> {
     MACROS.read().unwrap().clone()
 }
 
-pub fn lookup(word: &str) -> Option<String> {
-    find(&MACROS.read().unwrap(), word)
+pub fn get(key: &str) -> Option<Macro> {
+    find(&MACROS.read().unwrap(), key).cloned()
+}
+
+pub fn lookup(word: &str) -> Option<Expansion> {
+    find(&MACROS.read().unwrap(), word).map(|m| expand(m, word))
+}
+
+fn reset_counters_of_removed(old: &[Macro], new: &[Macro]) {
+    for m in old.iter().filter(|m| m.value.contains("%COUNTER") && find(new, &m.key).is_none()) {
+        registry::delete(registry::COUNTERS, wide(&m.key.to_lowercase()).as_ptr());
+    }
 }
 
 pub fn save(list: &[Macro]) -> bool {
@@ -102,6 +120,9 @@ pub fn save(list: &[Macro]) -> bool {
     let mut file = FILE.lock().unwrap();
     let Some(f) = file.as_mut() else { return false };
     let ok = f.write(HEADER, &body);
+    if ok {
+        reset_counters_of_removed(&MACROS.read().unwrap(), list);
+    }
     load(f);
     ok
 }

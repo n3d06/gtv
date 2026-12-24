@@ -19,6 +19,7 @@ const CF_PALETTE: u32 = 9;
 const CF_UNICODETEXT: u32 = 13;
 const CF_DIBV5: u32 = 17;
 const MAX_BYTES: usize = 4 << 20;
+const MAX_CHARS: usize = 5000;
 
 pub type Formats = Vec<(u32, Vec<u8>)>;
 
@@ -130,7 +131,40 @@ fn write_all(_: &Open, all: &[(u32, Vec<u8>)]) -> bool {
     ok
 }
 
+fn decode(data: &[u8]) -> String {
+    let units = data.as_chunks().0.iter().map(|&b| u16::from_le_bytes(b)).take_while(|&u| u != 0);
+    let chars = char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER));
+    chars.filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).take(MAX_CHARS).collect()
+}
+
+fn read_text() -> Option<String> {
+    let _open = Open::new()?;
+    if !owner_responds() {
+        return None;
+    }
+    unsafe {
+        let h = GetClipboardData(CF_UNICODETEXT);
+        let p = if h.is_null() { null_mut() } else { GlobalLock(h) };
+        if p.is_null() {
+            return None;
+        }
+        let text = decode(std::slice::from_raw_parts(p as *const u8, GlobalSize(h)));
+        GlobalUnlock(h);
+        Some(text)
+    }
+}
+
 impl Clip {
+    /// Chữ người dùng đã chép, kể cả khi clipboard đang bị mượn để dán.
+    pub fn text(&self) -> String {
+        match &self.saved {
+            Some((old, seq)) if *seq == unsafe { GetClipboardSequenceNumber() } => {
+                old.iter().find(|(f, _)| *f == CF_UNICODETEXT).map(|(_, d)| decode(d)).unwrap_or_default()
+            }
+            _ => read_text().unwrap_or_default(),
+        }
+    }
+
     pub fn borrowed(&self) -> bool {
         self.saved.is_some()
     }

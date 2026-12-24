@@ -40,6 +40,7 @@ Windows -> input/hook.rs -> input/engine.rs -> input/telex.rs
 | `src/input/hook.rs` | Hook bàn phím và chuột, nhận diện app |
 | `src/input/emit.rs`, `clip.rs` | Gửi phím; gửi qua clipboard |
 | `src/data/` | `macro.txt` (gõ tắt), `exclude.txt` (app loại trừ) |
+| `src/data/vars.rs`, `number.rs` | Biến trong gõ tắt; đọc số thành chữ |
 | `src/sys/` | Registry, tự khởi động, quyền admin, kiểm tra bản mới |
 | `src/ui/window.rs` | Khung cửa sổ chung: tỉ lệ DPI, nền tối, phông |
 | `src/ui/settings.rs` | Bảng điều khiển |
@@ -56,6 +57,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - Cài đặt: registry `HKCU\Software\gotiengviet`.
 - Danh sách: `%APPDATA%\gotiengviet\macro.txt` và `exclude.txt`, cứ 3 giây kiểm tra một lần và tự nạp lại nếu bị sửa ngoài app. File được ghi ra `.tmp` rồi mới thay file cũ.
 - `OPT_NO_*`, `OPT_OLD_STYLE`, `OPT_STRICT_MARKS` là bit **tắt** của mục mặc định bật. Nhờ vậy cài đặt của bản cũ vẫn đúng. Thêm tùy chọn mới thì dùng bit mới, không đổi nghĩa bit cũ, và cập nhật `OPT_ALL`.
+- Biến trong gõ tắt (`%dd/MM/yyyy%`, `%CLIPBOARD%`...) nằm ở `src/data/vars.rs`. Luồng gửi phím mới tính giá trị, không tính trong hook, vì đọc clipboard có thể chậm. Chữ giữa hai dấu `%` mà không phải biến thì để nguyên; muốn gõ đúng dấu `%` thì viết `\%`. Chưa có âm lịch. `%COUNTER%` nhớ trong khóa `Counters`, xóa dòng gõ tắt rồi lưu thì đếm lại từ đầu.
 - Mỗi dòng `macro.txt` là `chữ tắt - nội dung`. Chỗ xuống dòng ghi là `⏎`. Cũng đọc được `:`, `=`, và `||` của EVKey. Chữ tắt gồm chữ cái và chữ số, có ít nhất một chữ cái. Với VNI, phím số nào đang là dấu thì vẫn thành dấu, nên `2a1` không gõ ra được.
 
 ## Luật đặt dấu dễ nhầm

@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::SystemServices::SS_LEFT;
 use windows_sys::Win32::UI::Controls::*;
@@ -9,6 +9,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
 use crate::data::macros::{self, Macro};
+use crate::sys::wide;
 use crate::ui::window::{self, Class, Ctl, Win, ctl, send};
 use crate::ui::{list_view, settings, tray};
 
@@ -20,6 +21,7 @@ const ID_LOAD: i32 = 12;
 const ID_KEY: i32 = 13;
 const ID_VALUE: i32 = 14;
 const ID_LIST: i32 = 15;
+const ID_VARS: i32 = 16;
 
 const GROUP: u32 = WS_GROUP | WS_TABSTOP;
 const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
@@ -27,7 +29,7 @@ const ADD: u32 = BS_DEFPUSHBUTTON as u32 | GROUP;
 const VALUE: u32 = (ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | ES_AUTOHSCROLL) as u32 | WS_VSCROLL | WS_HSCROLL;
 const LIST: u32 = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | WS_BORDER | GROUP;
 
-static CTLS: [Ctl; 10] = [
+static CTLS: [Ctl; 11] = [
     ctl(Class::Static, "Thay thế:", SS_LEFT, 20, [12, 14, 86, 16]),
     ctl(Class::Static, "Cho:", SS_LEFT, 21, [109, 14, 44, 16]),
     ctl(Class::Edit, "", ES_AUTOHSCROLL as u32 | WS_BORDER | GROUP, ID_KEY, [12, 38, 89, 28]),
@@ -38,6 +40,27 @@ static CTLS: [Ctl; 10] = [
     ctl(Class::Button, "Đó&ng", PUSH, ID_CLOSE, [494, 424, 58, 32]),
     ctl(Class::List, "", LIST, ID_LIST, [12, 170, 471, 284]),
     ctl(Class::Button, "Tải từ &file...", PUSH, ID_LOAD, [12, 466, 93, 32]),
+    ctl(Class::Button, "Chèn &biến", PUSH, ID_VARS, [113, 466, 93, 32]),
+];
+
+const TIPS: [(i32, &str); 1] =
+    [(ID_VARS, "Chèn ngày giờ, nội dung Clipboard, số đếm... Khi gõ tắt, bộ gõ thay biến bằng giá trị lúc đó")];
+
+const VARS: [(&str, &str); 14] = [
+    ("Ngày (24/12/2026)", "%dd/MM/yyyy%"),
+    ("Giờ (09:05)", "%HH:mm%"),
+    ("Thứ trong tuần", "%dddd%"),
+    ("Ngày mai", "%+1d%%dd/MM/yyyy%"),
+    ("Ngày này tháng sau", "%+1M%%dd/MM/yyyy%"),
+    ("Tuần trong năm", "%WEEK%"),
+    ("", ""),
+    ("Chữ trong Clipboard", "%CLIPBOARD%"),
+    ("Đọc số trong Clipboard thành chữ", "%DOCSO%"),
+    ("", ""),
+    ("Số đếm (1, 2, 3)", "%COUNTER%"),
+    ("Số đếm ba chữ số (001, 002)", "%COUNTER:000%"),
+    ("Số ngẫu nhiên từ 1 đến 100", "%RANDOM:1-100%"),
+    ("Mã GUID mới", "%GUID%"),
 ];
 
 static WIN: Win = Win::new(&CTLS, (565, 510), Some(size_columns)).with(0, 13);
@@ -189,6 +212,29 @@ fn ask_close() {
     close();
 }
 
+fn insert_variable() {
+    let button = WIN.item(ID_VARS);
+    let mut r = RECT::default();
+    tray::apply_menu_theme(window::dark());
+    let picked = unsafe {
+        let menu = CreatePopupMenu();
+        for (i, (label, value)) in VARS.iter().enumerate() {
+            let kind = if value.is_empty() { MF_SEPARATOR } else { MF_STRING };
+            AppendMenuW(menu, kind, i + 1, wide(label).as_ptr());
+        }
+        GetWindowRect(button, &mut r);
+        let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_NOANIMATION | TPM_BOTTOMALIGN;
+        let cmd = TrackPopupMenu(menu, flags, r.left, r.top, 0, WIN.hwnd(), std::ptr::null());
+        DestroyMenu(menu);
+        cmd as usize
+    };
+    let Some((_, value)) = picked.checked_sub(1).and_then(|i| VARS.get(i)) else { return };
+    let h = WIN.item(ID_VALUE);
+    unsafe { SetFocus(h) };
+    send(h, EM_REPLACESEL, 1, wide(value).as_ptr() as LPARAM);
+    update_buttons();
+}
+
 fn load_file() {
     let filter = w!("File văn bản (*.txt)\0*.txt\0Tất cả (*.*)\0*.*\0");
     let Some(path) = window::pick_file(WIN.hwnd(), w!("Chọn file gõ tắt"), filter) else { return };
@@ -232,6 +278,7 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 (ID_SAVE, _) if save() => close(),
                 (ID_CLOSE, _) => ask_close(),
                 (ID_LOAD, _) => load_file(),
+                (ID_VARS, _) => insert_variable(),
                 (ID_KEY | ID_VALUE, EN_CHANGE) => update_buttons(),
                 _ => {}
             }
@@ -264,6 +311,7 @@ pub fn show(owner: HWND) {
     list_view::init(list(), &["", ""]);
     send(WIN.item(ID_KEY), EM_LIMITTEXT, 31, 0);
     send(WIN.item(ID_VALUE), EM_LIMITTEXT, 2048, 0);
+    WIN.add_tips(&TIPS);
     load_saved();
     update_buttons();
     WIN.show(ID_KEY);

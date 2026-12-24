@@ -377,7 +377,7 @@ fn auto_check_update() {
 }
 
 /// uxtheme ordinal 135 (SetPreferredAppMode) và 136 (FlushMenuThemes), không có API công khai.
-fn apply_menu_theme() {
+pub fn apply_menu_theme(dark: bool) {
     type SetMode = unsafe extern "system" fn(i32) -> i32;
     type Flush = unsafe extern "system" fn();
     type Proc = unsafe extern "system" fn() -> isize;
@@ -393,7 +393,7 @@ fn apply_menu_theme() {
     });
     if let Some((set, flush)) = fns {
         unsafe {
-            set(if taskbar_is_light() { 3 } else { 2 });
+            set(if dark { 2 } else { 3 });
             if let Some(f) = flush {
                 f();
             }
@@ -499,7 +499,7 @@ fn build_menu(items: &[Item]) -> HMENU {
 }
 
 fn show_menu() {
-    apply_menu_theme();
+    apply_menu_theme(!taskbar_is_light());
     let cmd = unsafe {
         let m = build_menu(&MENU);
         SetMenuDefaultItem(m, ID_SETTINGS as u32, 0);

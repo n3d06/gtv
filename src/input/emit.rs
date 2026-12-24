@@ -11,6 +11,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VK_BACK, VK_INSERT, VK_LEFT, VK_LSHIFT, VK_RETURN, VK_SHIFT,
 };
 
+use crate::data::vars::system::System;
+use crate::data::vars::{self, Case};
 use crate::input::clip::Clip;
 use crate::input::engine::{OPT_CLIPBOARD, SETTINGS};
 
@@ -42,6 +44,7 @@ pub enum Fix {
 pub struct Req {
     pub backspaces: usize,
     pub text: String,
+    pub vars: Option<(String, Case)>,
     pub key: Option<KeyIn>,
     pub fix: Fix,
 }
@@ -115,6 +118,8 @@ fn deliver<T>(ins: &[T], mut send: impl FnMut(&[T]) -> usize) -> usize {
 }
 
 fn send(r: &Req, clip: &mut Clip) {
+    let expanded = r.vars.as_ref().map(|(key, case)| vars::expand(&r.text, key, *case, &mut System(clip)));
+    let text = expanded.as_ref().unwrap_or(&r.text);
     let mut ins = Vec::new();
     match r.fix {
         Fix::None => {}
@@ -124,12 +129,11 @@ fn send(r: &Req, clip: &mut Clip) {
     for _ in 0..r.backspaces + (r.fix == Fix::Pad) as usize {
         tap(&mut ins, VK_BACK, 0x0E, 0);
     }
-    let pasted =
-        SETTINGS.options() & OPT_CLIPBOARD != 0 && !r.text.is_empty() && clip.set(&r.text.replace('\n', "\r\n"));
+    let pasted = SETTINGS.options() & OPT_CLIPBOARD != 0 && !text.is_empty() && clip.set(&text.replace('\n', "\r\n"));
     if pasted {
         paste(&mut ins);
     } else {
-        for u in r.text.encode_utf16() {
+        for u in text.encode_utf16() {
             if u == b'\n' as u16 {
                 with_shift(&mut ins, VK_RETURN, 0x1C, 0); // Enter không thì app chat gửi tin đi
             } else {

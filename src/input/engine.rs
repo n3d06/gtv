@@ -4,6 +4,7 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
+use crate::data::macros::Expansion;
 use crate::input::emit::{Fix, KeyIn, Req};
 use crate::input::telex::{Edit, Telex};
 
@@ -190,7 +191,7 @@ pub trait Host {
     fn push(&mut self, r: Req) -> bool;
     fn window(&self, w: HWND) -> Window;
     fn types_ascii(&self, vk: u16, w: HWND) -> bool;
-    fn expand(&self, word: &str) -> Option<String>;
+    fn expand(&self, word: &str) -> Option<Expansion>;
     fn is_sheet(&self, w: HWND) -> bool;
 }
 
@@ -356,7 +357,7 @@ impl<H: Host> Engine<H> {
             self.mask_alt_win();
         }
         let sent = self.host.push(Req { key: Some(Self::key_in(k)), ..Req::default() });
-        self.host.push(Req { backspaces: e.backspaces, text: e.text, key: None, fix: self.fix(e.backspaces) });
+        self.host.push(Req { backspaces: e.backspaces, text: e.text, fix: self.fix(e.backspaces), ..Req::default() });
         sent
     }
 
@@ -378,7 +379,8 @@ impl<H: Host> Engine<H> {
             return false;
         };
         let fix = self.fix(e.backspaces);
-        let sent = self.host.push(Req { backspaces: e.backspaces, text: e.text, key: Some(Self::key_in(k)), fix });
+        let key = Some(Self::key_in(k));
+        let sent = self.host.push(Req { backspaces: e.backspaces, text: e.text, key, fix, ..Req::default() });
         self.tx.reset();
         sent
     }
@@ -421,10 +423,10 @@ impl<H: Host> Engine<H> {
         }
         let words = [self.tx.word_with_digits(), self.tx.word()];
         let found = words.into_iter().flatten().find_map(|w| Some((w.chars().count(), self.host.expand(&w)?)));
-        let Some((backspaces, text)) = found else {
+        let Some((backspaces, Expansion { text, vars })) = found else {
             return false;
         };
-        let req = Req { backspaces, text, key: Some(Self::key_in(k)), fix: self.fix(backspaces) };
+        let req = Req { backspaces, text, vars, key: Some(Self::key_in(k)), fix: self.fix(backspaces) };
         if !self.host.push(req) {
             return false;
         }
@@ -566,7 +568,7 @@ impl<H: Host> Engine<H> {
             return self.replay_if_pending(k);
         };
         let fix = self.fix(e.backspaces);
-        if self.host.push(Req { backspaces: e.backspaces, text: e.text, key: None, fix }) {
+        if self.host.push(Req { backspaces: e.backspaces, text: e.text, fix, ..Req::default() }) {
             return self.swallow(vk);
         }
         self.tx.reset();
