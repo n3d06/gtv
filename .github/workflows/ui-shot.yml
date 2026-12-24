@@ -1,0 +1,48 @@
+name: ui-shot (tam)
+on:
+  push:
+    branches: [claude/dreamy-goldberg-f2v819]
+permissions:
+  contents: read
+jobs:
+  shot:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release && cargo build --release && target\release\gotiengviet.exe --selftest > out.txt
+        shell: cmd
+      - name: khay
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          public class U {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+            [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+            public struct R { public int l,t,r,b; }
+          }
+          '@
+          $N = [NullString]::Value
+          function ids { (Get-Process gotiengviet -ErrorAction Ignore | % Id) -join ',' }
+          function menu { $script:w = [U]::FindWindowW('GotiengvietTray', $N); [void][U]::PostMessageW($w, 0x8001, 1, 0x205); Start-Sleep 1 }
+          function up($n) { 1..$n | % { [void][U]::PostMessageW($w, 0x100, 0x26, 0); Start-Sleep -m 100 }; [void][U]::PostMessageW($w, 0x100, 0x0D, 0) }
+          foreach ($light in 0,1) {
+            reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v SystemUsesLightTheme /t REG_DWORD /d $light /f | Out-Null
+            reg add HKCU\Software\gotiengviet /v Options /t REG_DWORD /d 14 /f | Out-Null
+            Start-Process target\release\gotiengviet.exe; Start-Sleep 3
+            menu
+            $h = [U]::FindWindowW('#32768', $N); "KQ menu $($h -ne 0)"
+            $r = New-Object U+R; [void][U]::GetWindowRect($h, [ref]$r)
+            $b = New-Object Drawing.Bitmap ($r.r-$r.l), ($r.b-$r.t)
+            $g = [Drawing.Graphics]::FromImage($b); $dc = $g.GetHdc()
+            [void][U]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $b.Save("$PWD\m$light.png")
+            "SHOT $light-0 " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\m$light.png"))
+            $a = ids; up 5; Start-Sleep 4; "KQ khoi dong lai $a -> $(ids)"
+            $a = ids; menu; up 4; Start-Sleep 4; "KQ quyen admin $a -> $(ids)"
+            [void][U]::PostMessageW([U]::FindWindowW('GotiengvietTray', $N), 0x8001, 1, 0x203); Start-Sleep 1
+            "KQ nhap dup mo bang $([U]::FindWindowW('GotiengvietSettings', $N) -ne 0)"
+            menu; up 1; Start-Sleep 2; "KQ sau thoat [$(ids)]"
+          }
