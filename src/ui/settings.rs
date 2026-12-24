@@ -1,4 +1,4 @@
-//! Theme vẽ chữ ô chọn và khung nhóm màu đen bất kể WM_CTLCOLOR*, nên tự vẽ.
+//! Theme vẽ chữ khung nhóm, và chữ ô chọn khi nền tối, màu đen bất kể WM_CTLCOLOR*, nên tự vẽ.
 //! Mục nào bộ gõ chưa làm được thì để mờ, trạng thái đánh dấu nói đúng cách nó đang chạy.
 
 use std::ptr::null_mut;
@@ -9,6 +9,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_LEFT, SS_RIGHT};
 use windows_sys::Win32::UI::Controls::*;
+use windows_sys::Win32::UI::HiDpi::OpenThemeDataForDpi;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_BACK, VK_DELETE};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -349,23 +350,6 @@ fn mix(a: u32, b: u32, step: u32) -> u32 {
     ch(0) | ch(8) | ch(16)
 }
 
-fn icon_font(dc: HDC, px: i32) -> HFONT {
-    let make = |face| unsafe { CreateFontW(-px, 0, 0, 0, 0, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, 0, 0, face) };
-    let font = make(w!("Segoe Fluent Icons"));
-    let mut face = [0u16; 32];
-    let n = unsafe {
-        let old = SelectObject(dc, font);
-        let n = GetTextFaceW(dc, face.len() as i32, face.as_mut_ptr());
-        SelectObject(dc, old);
-        n
-    };
-    if String::from_utf16_lossy(&face[..(n.max(1) - 1) as usize]) == "Segoe Fluent Icons" {
-        return font;
-    }
-    unsafe { DeleteObject(font) };
-    make(w!("Segoe MDL2 Assets"))
-}
-
 fn draw_item(cd: &NMCUSTOMDRAW) -> LRESULT {
     if cd.dwDrawStage != CDDS_PREPAINT {
         return CDRF_DODEFAULT as LRESULT;
@@ -381,12 +365,15 @@ fn draw_item(cd: &NMCUSTOMDRAW) -> LRESULT {
             return CDRF_SKIPDEFAULT as LRESULT;
         }
     }
+    if !window::dark() {
+        return CDRF_DODEFAULT as LRESULT;
+    }
+    // Nền tối: ô chọn vẫn là hình của theme Windows, chỉ tự vẽ chữ vì theme luôn vẽ chữ đen.
     let h = cd.hdr.hwndFrom;
-    let checked = window::send(h, BM_GETCHECK, 0, 0) == BST_CHECKED as LRESULT;
     let st = cd.uItemState;
     let disabled = st & CDIS_DISABLED != 0;
-    let fade = if disabled {
-        0
+    let hover = if disabled {
+        3
     } else if st & CDIS_SELECTED != 0 {
         2
     } else if st & CDIS_HOT != 0 {
@@ -394,42 +381,28 @@ fn draw_item(cd: &NMCUSTOMDRAW) -> LRESULT {
     } else {
         0
     };
-    let (fill, mark) = match (disabled, window::dark()) {
-        (true, _) => (pal().dim, pal().bg),
-        (false, true) => (mix(window::accent(), pal().bg, fade), 0),
-        (false, false) => (mix(window::accent(), pal().bg, fade), 0xFFFFFF),
-    };
-    let outline = mix(pal().dim, pal().text, fade);
-    let size = WIN.scale(14);
-    let tick = size * 3 / 4;
-    // Glyph tô kín nhỏ hơn glyph viền: vẽ cả viền cùng màu để ô đã chọn bằng ô trống.
-    let glyphs: &[(char, u32, i32)] = if checked {
-        &[('\u{E739}', fill, size), ('\u{E73B}', fill, size), ('\u{E73E}', mark, tick)]
-    } else {
-        &[('\u{E739}', outline, size)]
-    };
+    let checked = window::send(h, BM_GETCHECK, 0, 0) == BST_CHECKED as LRESULT;
+    let state = if checked { CBS_CHECKEDNORMAL } else { CBS_UNCHECKEDNORMAL } + hover;
     let rc = cd.rc;
     unsafe {
-        FillRect(cd.hdc, &rc, window::bg_brush());
-        SetBkMode(cd.hdc, TRANSPARENT as i32);
-        let top = rc.top + (rc.bottom - rc.top - size) / 2;
-        let bx = RECT { left: rc.left, top, right: rc.left + size, bottom: top + size };
-        let of = SelectObject(cd.hdc, WIN.font());
-        for &(g, color, px) in glyphs {
-            let font = icon_font(cd.hdc, px);
-            SelectObject(cd.hdc, font);
-            let mut s = [g as u16];
-            let mut r = bx;
-            SetTextColor(cd.hdc, color);
-            DrawTextW(cd.hdc, s.as_mut_ptr(), 1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(cd.hdc, WIN.font());
-            DeleteObject(font);
+        let theme = OpenThemeDataForDpi(h, w!("Button"), WIN.dpi());
+        if theme == 0 {
+            return CDRF_DODEFAULT as LRESULT;
         }
+        FillRect(cd.hdc, &rc, window::bg_brush());
+        let mut size = SIZE { cx: 0, cy: 0 };
+        GetThemePartSize(theme, cd.hdc, BP_CHECKBOX, state, std::ptr::null(), TS_DRAW, &mut size);
+        let top = rc.top + (rc.bottom - rc.top - size.cy) / 2;
+        let bx = RECT { left: rc.left, top, right: rc.left + size.cx, bottom: top + size.cy };
+        DrawThemeBackground(theme, cd.hdc, BP_CHECKBOX, state, &bx, std::ptr::null());
+        CloseThemeData(theme);
 
+        SetBkMode(cd.hdc, TRANSPARENT as i32);
+        let of = SelectObject(cd.hdc, WIN.font());
         let mut text = wide(&window::text_of(h));
         let len = text.len() as i32 - 1;
         SetTextColor(cd.hdc, if disabled { pal().dim } else { pal().text });
-        let mut tr = RECT { left: bx.right + WIN.scale(5), ..rc };
+        let mut tr = RECT { left: bx.right + WIN.scale(3), ..rc };
         DrawTextW(cd.hdc, text.as_mut_ptr(), len, &mut tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
         if focus_visible(cd) {
             let mut fr = tr;

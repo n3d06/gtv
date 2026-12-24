@@ -192,10 +192,7 @@ extern "system" fn theme_child(h: HWND, _: LPARAM) -> BOOL {
     let theme = |name: PCWSTR| unsafe { SetWindowTheme(h, name, null()) };
     match class_of(h).to_ascii_lowercase().as_str() {
         "button" => {
-            let t = unsafe { GetWindowLongW(h, GWL_STYLE) } & BS_TYPEMASK;
-            if t == BS_PUSHBUTTON || t == BS_DEFPUSHBUTTON {
-                theme(if d { w!("DarkMode_Explorer") } else { w!("Explorer") });
-            }
+            theme(if d { w!("DarkMode_Explorer") } else { w!("Explorer") });
         }
         "edit" | "combobox" => {
             theme(if d { w!("DarkMode_CFD") } else { null() });
