@@ -753,7 +753,7 @@ mod tests {
                 ("hoaf binhf.", "hoà bình."),
                 ("class fix www", "class fix www"),
                 ("dd vieetj<t", "đ việt"),
-                ("bawts <f", "bằt"),
+                ("bawts <j", "bặt"),
                 ("hoa.<f", "hoà"),
                 ("a1 2010", "a1 2010"),
             ],

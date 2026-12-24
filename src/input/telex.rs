@@ -176,8 +176,12 @@ impl Telex {
             "c" | "ng" => gi || !matches!(rime.as_str(), "i" | "y" | "ê" | "uê" | "uy"),
             _ => true,
         };
-        let stop = matches!(end.as_str(), "c" | "ch" | "p" | "t");
-        fits && (!stop || matches!(self.tone, 1 | 5))
+        fits && self.tone_fits(ne, self.tone)
+    }
+
+    /// Sau c, ch, p, t chỉ có dấu sắc, nặng.
+    fn tone_fits(&self, ne: usize, tone: usize) -> bool {
+        matches!(tone, 1 | 5) || !in_set(self.ch[ne..].iter().map(|x| x.c), &["c", "ch", "p", "t"])
     }
 
     pub fn word(&self) -> Option<String> {
@@ -415,8 +419,10 @@ impl Telex {
             if self.tone == tone {
                 self.tone = 0;
                 self.append(c, up);
-            } else {
+            } else if self.no_spell || self.tone_fits(ne, tone) {
                 self.tone = tone;
+            } else {
+                return false;
             }
             return true;
         }
@@ -692,7 +698,17 @@ mod tests {
                 ("hoaf<", "ho"),
                 ("tieengs<<<<", "t"),
                 ("ab<<<<", ""),
-                ("bawts <f", "bằt"),
+                ("bawts <j", "bặt"),
+                ("bawts <f", "bắtf"),
+                ("catf", "catf"),
+                ("sachr", "sachr"),
+                ("cats", "cát"),
+                ("catj", "cạt"),
+                ("cafcf", "cacf"),
+                ("metro", "metro"),
+                ("matrix", "matrix"),
+                ("patrol", "patrol"),
+                ("retro", "retro"),
                 ("vieet <j", "việt"),
                 ("as  <<s", "as"),
                 ("as b<<s", "as"),
@@ -758,6 +774,8 @@ mod tests {
                 ("VIE65T", "VIỆT"),
                 ("D9i", "Đi"),
                 ("2010", "2010"),
+                ("cat2", "cat2"),
+                ("cat1", "cát"),
                 ("a b1", "a b1"),
                 ("as aa dd w", "as aa dd w"),
                 ("vie65t<", "việ"),
@@ -806,7 +824,7 @@ mod tests {
 
     #[test]
     fn no_spell() {
-        check(&[("blas", "blá"), ("vieetj", "việt")], || Telex { no_spell: true, ..Telex::new() });
+        check(&[("blas", "blá"), ("vieetj", "việt"), ("catf", "càt")], || Telex { no_spell: true, ..Telex::new() });
         check(&[("blas", "blas")], Telex::new);
     }
 
