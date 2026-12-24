@@ -37,7 +37,8 @@ const PAD_APPS: [&str; 10] = [
 const SELECT_APPS: [&str; 7] =
     ["chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe", "browser.exe", "whale.exe"];
 
-const LAYOUT_US: usize = 0x0409;
+/// Ngôn ngữ chính của bàn phím: tiếng Anh, tiếng Việt.
+const LATIN_LANGS: [usize; 2] = [0x09, 0x2A];
 
 const MOD_VKS: [u16; 8] = [VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
 
@@ -78,7 +79,7 @@ impl Host for System {
             blocked: !elevated && p.elevated() != Some(false),
             fix: if opts & OPT_SELECT != 0 && among(&SELECT_APPS) {
                 Fix::Select
-            } else if opts & OPT_NO_PAD == 0 && among(&PAD_APPS) {
+            } else if (opts & OPT_NO_PAD == 0 || opts & OPT_SELECT != 0) && among(&PAD_APPS) {
                 Fix::Pad
             } else {
                 Fix::None
@@ -90,8 +91,8 @@ impl Host for System {
     fn types_ascii(&self, vk: u16, w: HWND) -> bool {
         unsafe {
             let hkl = GetKeyboardLayout(GetWindowThreadProcessId(w, null_mut()));
-            // Nửa trên của HKL là bàn phím, nửa dưới là ngôn ngữ nhập.
-            if SETTINGS.options() & OPT_US_ONLY != 0 && hkl as usize >> 16 & 0xFFFF != LAYOUT_US {
+            // Mười bit thấp của HKL là ngôn ngữ chính.
+            if SETTINGS.options() & OPT_US_ONLY != 0 && !LATIN_LANGS.contains(&(hkl as usize & 0x3FF)) {
                 return false;
             }
             MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, hkl) & 0x7FFF_FFFF == vk as u32

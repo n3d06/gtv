@@ -41,11 +41,11 @@ const ID_FJWZ: i32 = 102;
 const ID_AUTO_CAP: i32 = 103;
 const ID_CLIPBOARD: i32 = 104;
 const ID_AUTO_RESTORE: i32 = 106;
-const ID_SELECT: i32 = 108;
+const ID_SELECT: i32 = 109;
 const ID_MACRO_OFF: i32 = 112;
 const ID_SPELL: i32 = 105;
 const ID_US_ONLY: i32 = 107;
-const ID_PAD: i32 = 109;
+const ID_PAD: i32 = 108;
 const ID_MACRO: i32 = 110;
 const ID_MACROS: i32 = 111;
 const ID_HK_MOD: i32 = 200;
@@ -76,12 +76,12 @@ const LABEL: u32 = SS_LEFT | SS_CENTERIMAGE | WS_GROUP;
 const OFF: u32 = WS_DISABLED;
 
 const fn check(text: &'static str, id: i32, x: i32, y: i32, w: i32) -> Ctl {
-    ctl(Class::Button, text, CHECK, id, [x, y, w, 22])
+    ctl(Class::Button, text, CHECK, id, [x, y, w, 20])
 }
 
 /// Mục chưa làm được.
 const fn off(text: &'static str, id: i32, x: i32, y: i32, w: i32) -> Ctl {
-    ctl(Class::Button, text, CHECK | OFF, id, [x, y, w, 22])
+    ctl(Class::Button, text, CHECK | OFF, id, [x, y, w, 20])
 }
 
 const fn push(text: &'static str, id: i32, rect: [i32; 4]) -> Ctl {
@@ -89,85 +89,85 @@ const fn push(text: &'static str, id: i32, rect: [i32; 4]) -> Ctl {
 }
 
 static CTLS: [Ctl; 69] = [
-    ctl(Class::Static, "Bảng mã", LABEL, 60, [34, 43, 96, 23]),
-    ctl(Class::Combo, "", COMBO, ID_CHARSET, [138, 42, 262, 200]),
-    ctl(Class::Button, "...", PUSH | OFF, 61, [411, 42, 29, 25]),
-    ctl(Class::Static, "Kiểu gõ", LABEL, 62, [34, 77, 96, 23]),
-    ctl(Class::Combo, "", COMBO, ID_METHOD, [138, 76, 262, 200]),
-    ctl(Class::Button, "...", PUSH | OFF, 63, [411, 76, 29, 25]),
-    ctl(Class::Button, "Đóng", BS_DEFPUSHBUTTON as u32 | GROUP, ID_CLOSE, [477, 29, 86, 35]),
-    push("Thoát", ID_EXIT, [477, 75, 86, 35]),
-    ctl(Class::Button, "Cơ bản", TAB | GROUP, ID_TAB, [15, 122, 104, 34]),
-    ctl(Class::Button, "Phím tắt", TAB, ID_TAB + 1, [119, 122, 92, 34]),
-    ctl(Class::Button, "Hệ thống", TAB, ID_TAB + 2, [211, 122, 97, 34]),
+    ctl(Class::Static, "Bảng mã", LABEL, 60, [30, 38, 84, 20]),
+    ctl(Class::Combo, "", COMBO, ID_CHARSET, [121, 37, 230, 200]),
+    ctl(Class::Button, "...", PUSH | OFF, 61, [361, 37, 25, 22]),
+    ctl(Class::Static, "Kiểu gõ", LABEL, 62, [30, 68, 84, 20]),
+    ctl(Class::Combo, "", COMBO, ID_METHOD, [121, 67, 230, 200]),
+    ctl(Class::Button, "...", PUSH | OFF, 63, [361, 67, 25, 22]),
+    ctl(Class::Button, "Đóng", BS_DEFPUSHBUTTON as u32 | GROUP, ID_CLOSE, [419, 25, 75, 31]),
+    push("Thoát", ID_EXIT, [419, 66, 75, 31]),
+    ctl(Class::Button, "Cơ bản", TAB | GROUP, ID_TAB, [13, 107, 91, 30]),
+    ctl(Class::Button, "Phím tắt", TAB, ID_TAB + 1, [104, 107, 81, 30]),
+    ctl(Class::Button, "Hệ thống", TAB, ID_TAB + 2, [185, 107, 85, 30]),
     // Cơ bản
-    check("Đặt dấu oà, uý (thay vì òa, úy)", ID_NEW_STYLE, 38, 170, 255),
-    check("Đặt dấu tự do", ID_FREE_MARK, 38, 207, 255),
-    check("Cho phép 'f j w z' làm phụ âm", ID_FJWZ, 38, 244, 255),
-    check("Tự động viết hoa sau \"Enter . ! ?\"", ID_AUTO_CAP, 38, 281, 255),
-    check("Sử dụng Clipboard để gửi phím", ID_CLIPBOARD, 38, 318, 255),
-    check("Bật kiểm tra chính tả", ID_SPELL, 303, 170, 270),
-    check("Tự động khôi phục phím với từ sai", ID_AUTO_RESTORE, 303, 207, 270),
-    check("Tắt TV khi Layout bàn phím khác US", ID_US_ONLY, 303, 244, 270),
-    check("Sửa lỗi dấu của Gợi ý 1", ID_SELECT, 303, 281, 270),
-    check("Sửa lỗi dấu của Gợi ý 2", ID_PAD, 303, 318, 270),
-    check("Cho phép gõ tắt", ID_MACRO, 32, 364, 126),
-    push("Bảng gõ tắt", ID_MACROS, [159, 360, 96, 29]),
-    check("Vẫn cho phép gõ tắt khi tắt gõ Tiếng Việt", ID_MACRO_OFF, 277, 364, 294),
+    check("Đặt dấu oà, uý (thay vì òa, úy)", ID_NEW_STYLE, 33, 149, 224),
+    check("Đặt dấu tự do", ID_FREE_MARK, 33, 182, 224),
+    check("Cho phép 'f j w z' làm phụ âm", ID_FJWZ, 33, 214, 224),
+    check("Tự động viết hoa sau \"Enter . ! ?\"", ID_AUTO_CAP, 33, 247, 224),
+    check("Sử dụng Clipboard để gửi phím", ID_CLIPBOARD, 33, 279, 224),
+    check("Bật kiểm tra chính tả", ID_SPELL, 266, 149, 237),
+    check("Tự động khôi phục phím với từ sai", ID_AUTO_RESTORE, 266, 182, 237),
+    check("Tắt TV khi Layout bàn phím khác US", ID_US_ONLY, 266, 214, 237),
+    check("Sửa lỗi dấu của Gợi ý 1", ID_PAD, 266, 247, 237),
+    check("Sửa lỗi dấu của Gợi ý 2", ID_SELECT, 266, 279, 237),
+    check("Cho phép gõ tắt", ID_MACRO, 28, 320, 111),
+    push("Bảng gõ tắt", ID_MACROS, [140, 316, 84, 26]),
+    check("Vẫn cho phép gõ tắt khi tắt gõ Tiếng Việt", ID_MACRO_OFF, 243, 320, 258),
     // Phím tắt
-    ctl(Class::Static, "Phím chuyển E/V", SS_RIGHT | SS_CENTERIMAGE | WS_GROUP, 206, [60, 172, 146, 22]),
-    check("Ctrl", ID_HK_MOD, 216, 172, 50),
-    check("Shift", ID_HK_MOD + 1, 268, 172, 58),
-    check("Alt", ID_HK_MOD + 2, 329, 172, 44),
-    check("Win", ID_HK_MOD + 3, 378, 172, 50),
-    ctl(Class::Edit, "", ES_CENTER as u32 | WS_BORDER | GROUP, ID_HK_KEY, [438, 170, 60, 26]),
-    ctl(Class::Static, "Phím phục hồi từ", SS_RIGHT | SS_CENTERIMAGE | WS_GROUP, 207, [60, 202, 146, 22]),
-    check("Ctrl", ID_RESTORE_MOD, 216, 202, 50),
-    check("Shift", ID_RESTORE_MOD + 1, 268, 202, 58),
-    check("Alt", ID_RESTORE_MOD + 2, 329, 202, 44),
-    check("Win", ID_RESTORE_MOD + 3, 378, 202, 50),
-    ctl(Class::Edit, "", ES_CENTER as u32 | WS_BORDER | GROUP, ID_RESTORE_KEY, [438, 200, 60, 26]),
-    check("Ctrl", ID_FUNC_MOD, 35, 235, 48),
-    check("Shift", ID_FUNC_MOD + 1, 83, 235, 57),
-    check("Alt", ID_FUNC_MOD + 2, 141, 235, 43),
-    check("Win", ID_FUNC_MOD + 3, 185, 235, 50),
-    check("F1 (Bật TV)", ID_FUNC + 1, 41, 264, 130),
-    check("F2 (Tắt TV)", ID_FUNC + 2, 41, 296, 130),
-    off("F3 (Unicode)", ID_FUNC + 3, 41, 329, 130),
-    off("F4", ID_FUNC + 4, 41, 361, 42),
-    ctl(Class::Combo, "", COMBO | OFF, ID_FUNC_CHARSET, [84, 361, 224, 200]),
-    check("F5 (Cài đặt)", ID_FUNC + 5, 174, 264, 170),
-    off("F6 (Tool chuyển mã)", ID_FUNC + 6, 174, 296, 170),
-    off("F7 (C.Mã Clipboard)", ID_FUNC + 7, 174, 329, 170),
-    check("F8 (Bảng gõ tắt)", ID_FUNC + 8, 350, 264, 212),
-    check("F9 (Bật/Tắt Gõ tắt)", ID_FUNC + 9, 350, 296, 212),
-    check("F11 (Bật/Tắt loại trừ app.)", ID_FUNC + 11, 350, 329, 212),
-    check("F12/Space (Reset bộ gõ)", ID_FUNC + 12, 350, 361, 212),
+    ctl(Class::Static, "Phím chuyển E/V", SS_RIGHT | SS_CENTERIMAGE | WS_GROUP, 206, [53, 151, 128, 19]),
+    check("Ctrl", ID_HK_MOD, 190, 151, 44),
+    check("Shift", ID_HK_MOD + 1, 235, 151, 51),
+    check("Alt", ID_HK_MOD + 2, 289, 151, 38),
+    check("Win", ID_HK_MOD + 3, 332, 151, 44),
+    ctl(Class::Edit, "", ES_CENTER as u32 | WS_BORDER | GROUP, ID_HK_KEY, [385, 149, 52, 23]),
+    ctl(Class::Static, "Phím phục hồi từ", SS_RIGHT | SS_CENTERIMAGE | WS_GROUP, 207, [53, 177, 128, 20]),
+    check("Ctrl", ID_RESTORE_MOD, 190, 177, 44),
+    check("Shift", ID_RESTORE_MOD + 1, 235, 177, 51),
+    check("Alt", ID_RESTORE_MOD + 2, 289, 177, 38),
+    check("Win", ID_RESTORE_MOD + 3, 332, 177, 44),
+    ctl(Class::Edit, "", ES_CENTER as u32 | WS_BORDER | GROUP, ID_RESTORE_KEY, [385, 176, 52, 22]),
+    check("Ctrl", ID_FUNC_MOD, 31, 206, 42),
+    check("Shift", ID_FUNC_MOD + 1, 73, 206, 50),
+    check("Alt", ID_FUNC_MOD + 2, 124, 206, 38),
+    check("Win", ID_FUNC_MOD + 3, 162, 206, 44),
+    check("F1 (Bật TV)", ID_FUNC + 1, 36, 232, 114),
+    check("F2 (Tắt TV)", ID_FUNC + 2, 36, 260, 114),
+    off("F3 (Unicode)", ID_FUNC + 3, 36, 289, 114),
+    off("F4", ID_FUNC + 4, 36, 317, 37),
+    ctl(Class::Combo, "", COMBO | OFF, ID_FUNC_CHARSET, [74, 317, 196, 200]),
+    check("F5 (Cài đặt)", ID_FUNC + 5, 153, 232, 149),
+    off("F6 (Tool chuyển mã)", ID_FUNC + 6, 153, 260, 149),
+    off("F7 (C.Mã Clipboard)", ID_FUNC + 7, 153, 289, 149),
+    check("F8 (Bảng gõ tắt)", ID_FUNC + 8, 307, 232, 186),
+    check("F9 (Bật/Tắt Gõ tắt)", ID_FUNC + 9, 307, 260, 186),
+    check("F11 (Bật/Tắt loại trừ app.)", ID_FUNC + 11, 307, 289, 186),
+    check("F12/Space (Reset bộ gõ)", ID_FUNC + 12, 307, 317, 186),
     // Hệ thống
-    check("Chạy với quyền admin", ID_ADMIN, 41, 177, 260),
-    check("Khởi động cùng Windows", ID_AUTOSTART, 41, 212, 260),
-    check("Hiện hộp thoại này khi khởi động", ID_SHOW_PANEL, 41, 245, 260),
-    check("Âm thanh thông báo", ID_SOUND, 41, 278, 260),
-    off("Vietnamese interface", ID_VIETNAMESE, 41, 310, 260),
-    off("Gửi phím kiểu chuẩn", ID_SEND_KEYS, 327, 177, 240),
-    off("Hỗ trợ ứng dụng Metro", ID_METRO, 327, 212, 240),
-    off("Tuỳ chỉnh Tray icon", 307, 327, 245, 160),
-    ctl(Class::Button, "...", PUSH | OFF, 313, [493, 243, 29, 25]),
-    check("Loại trừ ứng dụng", ID_EXCLUDE, 327, 278, 160),
-    push("...", ID_EXCLUDES, [493, 276, 29, 25]),
-    off("Loại trừ ứng dụng tự động", 309, 327, 310, 240),
-    check("Kiểm tra cập nhật lúc khởi động", ID_AUTO_UPDATE, 41, 361, 270),
-    push("", ID_UPDATE, [328, 357, 200, 30]),
-    push("Th.Lập mặc định", ID_DEFAULT, [15, 422, 122, 35]),
-    push("Lưu", ID_SAVE, [150, 422, 84, 35]),
-    push("gotiengviet", ID_HOME, [490, 434, 86, 24]),
+    check("Chạy với quyền admin", ID_ADMIN, 36, 155, 228),
+    check("Khởi động cùng Windows", ID_AUTOSTART, 36, 186, 228),
+    check("Hiện hộp thoại này khi khởi động", ID_SHOW_PANEL, 36, 215, 228),
+    check("Âm thanh thông báo", ID_SOUND, 36, 244, 228),
+    off("Vietnamese interface", ID_VIETNAMESE, 36, 272, 228),
+    off("Gửi phím kiểu chuẩn", ID_SEND_KEYS, 287, 155, 211),
+    off("Hỗ trợ ứng dụng Metro", ID_METRO, 287, 186, 211),
+    off("Tuỳ chỉnh Tray icon", 307, 287, 215, 141),
+    ctl(Class::Button, "...", PUSH | OFF, 313, [433, 213, 25, 22]),
+    check("Loại trừ ứng dụng", ID_EXCLUDE, 287, 244, 141),
+    push("...", ID_EXCLUDES, [433, 242, 25, 22]),
+    off("Loại trừ ứng dụng tự động", 309, 287, 272, 211),
+    check("Kiểm tra cập nhật lúc khởi động", ID_AUTO_UPDATE, 36, 317, 237),
+    push("", ID_UPDATE, [288, 313, 176, 27]),
+    push("Th.Lập mặc định", ID_DEFAULT, [13, 370, 107, 31]),
+    push("Lưu", ID_SAVE, [132, 370, 73, 31]),
+    push("gotiengviet", ID_HOME, [430, 381, 76, 21]),
 ];
 
-const PAGE: [i32; 4] = [15, 155, 567, 253];
+const PAGE: [i32; 4] = [13, 136, 498, 222];
 /// Khung con trong từng tab.
-const FRAMES: [[i32; 4]; 3] = [[22, 346, 550, 53], [29, 246, 536, 154], [21, 346, 552, 52]];
+const FRAMES: [[i32; 4]; 3] = [[19, 304, 483, 46], [25, 216, 471, 135], [18, 304, 485, 45]];
 
-static WIN: Win = Win::new(&CTLS, (598, 471), None).with(WS_MINIMIZEBOX | WS_CLIPCHILDREN, 14);
+static WIN: Win = Win::new(&CTLS, (525, 414), None).with(WS_MINIMIZEBOX | WS_CLIPCHILDREN, 13);
 static CUR_TAB: AtomicUsize = AtomicUsize::new(0);
 
 fn set_check(id: i32, on: bool) {
@@ -218,8 +218,8 @@ const OPTS: [(i32, u32, bool); 15] = [
     (ID_AUTO_UPDATE, OPT_AUTO_UPDATE, true),
 ];
 
-/// Kiểu gõ theo thứ tự trong hộp chọn.
-const METHODS: [(&str, u32); 3] = [("Telex", 0), ("Telex (gõ w thành ư)", OPT_W_ALONE), ("VNI", OPT_VNI)];
+/// Kiểu gõ theo thứ tự trong hộp chọn, tên như EVKey: "Telex" là gõ w thành ư.
+const METHODS: [(&str, u32); 3] = [("Telex", OPT_W_ALONE), ("VNI", OPT_VNI), ("Telex đơn giản", 0)];
 
 pub fn hwnd() -> HWND {
     WIN.hwnd()
@@ -238,7 +238,11 @@ pub fn refresh() {
     }
     WIN.enable(ID_AUTO_RESTORE, opts & OPT_NO_SPELL == 0);
     WIN.enable(ID_MACRO_OFF, opts & OPT_MACRO != 0);
-    let method = if opts & OPT_VNI != 0 { 2 } else { (opts & OPT_W_ALONE != 0) as usize };
+    let method = match opts & (OPT_VNI | OPT_W_ALONE) {
+        0 => 2,
+        OPT_W_ALONE => 0,
+        _ => 1,
+    };
     window::send(WIN.item(ID_METHOD), CB_SETCURSEL, method, 0);
 
     let (hk, restore, func) = (SETTINGS.hotkey(), SETTINGS.restore(), SETTINGS.func());
@@ -273,7 +277,7 @@ fn paint(w: HWND) {
         let mut ps = std::mem::zeroed();
         let dc = BeginPaint(w, &mut ps);
         let of = SelectObject(dc, WIN.font());
-        frame(dc, [15, 24, 442, 89], pal().border);
+        frame(dc, [13, 21, 388, 78], pal().border);
         frame(dc, PAGE, pal().border);
         frame(dc, FRAMES[CUR_TAB.load(Relaxed)], pal().border);
 
@@ -281,7 +285,7 @@ fn paint(w: HWND) {
         let len = title.len() as i32 - 1;
         let mut sz = SIZE { cx: 0, cy: 0 };
         GetTextExtentPoint32W(dc, title.as_ptr(), len, &mut sz);
-        let (x, y, pad) = (WIN.scale(21), WIN.scale(24) - sz.cy / 2, WIN.scale(3));
+        let (x, y, pad) = (WIN.scale(18), WIN.scale(21) - sz.cy / 2, WIN.scale(3));
         let r = RECT { left: x - pad, right: x + sz.cx + pad, top: y, bottom: y + sz.cy };
         SetBkColor(dc, pal().bg);
         SetTextColor(dc, pal().text);
@@ -310,7 +314,7 @@ fn draw_tab(cd: &NMCUSTOMDRAW) {
     let active = window::send(h, BM_GETCHECK, 0, 0) == BST_CHECKED as LRESULT;
     let RECT { left, right, bottom, .. } = cd.rc;
     let top = if active { 0 } else { WIN.scale(2) };
-    let line = WIN.scale(PAGE[1]) - WIN.scale(122);
+    let line = WIN.scale(PAGE[1]) - WIN.scale(107);
     let back = if window::dark() { mix(pal().bg, 0, 3) } else { 0xE6E6E6 };
     let border = pal().border;
     fill(cd.hdc, cd.rc, pal().bg);

@@ -396,6 +396,8 @@ impl<H: Host> Engine<H> {
             (VK_RETURN, _) => Cap::Next,
             (VK_OEM_PERIOD, false) | (VK_1 | VK_OEM_2, true) => Cap::AfterSpace,
             (VK_SPACE, _) if self.cap != Cap::No => Cap::Next,
+            // Dấu đóng ngoặc, nháy sau dấu chấm: vẫn là hết câu.
+            (VK_0 | VK_OEM_7, true) | (VK_OEM_6 | VK_OEM_7, false) if self.cap == Cap::AfterSpace => Cap::AfterSpace,
             _ => Cap::No,
         }
     }
@@ -953,6 +955,10 @@ mod tests {
             t.tap(VK_OEM_2);
         });
         assert_eq!(t.typ(" b").field(), "a B", "sau dấu ?");
+        t.fresh().typ("a.").hold(VK_LSHIFT, |t| {
+            t.tap(VK_OEM_7);
+        });
+        assert_eq!(t.typ(" b").field(), "a. B", "sau dấu chấm và nháy đóng");
         t.fresh().typ("a. ").0.mouse_click();
         assert_eq!(t.typ("b").field(), "a. b", "click chuột thì thôi");
         t.opts(0);
