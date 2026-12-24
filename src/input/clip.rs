@@ -109,7 +109,10 @@ fn put(format: u32, data: &[u8]) -> bool {
 
 /// Ghi đè clipboard, dặn lịch sử clipboard (Win+V) và trình theo dõi bỏ qua.
 fn write_all(_: &Open, all: &[(u32, Vec<u8>)]) -> bool {
+    let t = std::time::Instant::now();
+    let owner = unsafe { GetClipboardOwner() };
     unsafe { EmptyClipboard() };
+    if t.elapsed().as_millis() > 20 { crate::log::log!("DO empty {:?} chu {owner:?} {}", t.elapsed(), if owner.is_null() { String::new() } else { crate::sys::class_of(owner) }); }
     let ok = all.iter().fold(true, |ok, (f, d)| put(*f, d) && ok);
     if !all.is_empty() {
         for name in [w!("CanIncludeInClipboardHistory"), w!("ExcludeClipboardContentFromMonitorProcessing")] {
@@ -125,17 +128,21 @@ impl Clip {
     }
 
     pub fn set(&mut self, text: &str) -> bool {
-        let Some(open) = Open::new() else { return false };
+        let t0 = std::time::Instant::now();
+        let Some(open) = Open::new() else { crate::log::log!("DO mo hong {:?}", t0.elapsed()); return false };
+        let t1 = t0.elapsed();
         // Người dùng vừa sao chép thứ khác thì giữ thứ mới đó, không phải thứ cũ.
         let old = match self.saved.take() {
             Some((old, seq)) if seq == unsafe { GetClipboardSequenceNumber() } => old,
             _ => match read_all(&open) {
                 Some(all) => all,
-                None => return false,
+                None => { crate::log::log!("DO doc tu choi {:?}", t0.elapsed()); return false },
             },
         };
         let data = wide(text).iter().flat_map(|u| u.to_le_bytes()).collect();
+        let t2 = t0.elapsed();
         let ok = write_all(&open, &[(CF_UNICODETEXT, data)]);
+        crate::log::log!("DO mo {t1:?} doc {:?} ghi {:?} ok {ok}", t2 - t1, t0.elapsed() - t2);
         if !ok {
             write_all(&open, &old);
             return false;
