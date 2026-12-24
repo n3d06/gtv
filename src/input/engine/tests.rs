@@ -28,8 +28,7 @@ impl Fake {
                 self.field.push(if upper { c } else { c.to_ascii_lowercase() });
             }
             VK_SPACE => self.field.push(' '),
-            VK_OEM_PERIOD => self.field.push('.'),
-            VK_0..=VK_9 => self.field.push(vk as u8 as char),
+            _ if us_char(vk, false).is_some() => self.field.extend(us_char(vk, self.mods & SHIFT != 0)),
             _ => {}
         }
     }
@@ -45,7 +44,7 @@ impl Host for Fake {
     fn push(&mut self, r: Req) -> bool {
         let n = self.field.len().saturating_sub(r.backspaces);
         self.field.truncate(n);
-        self.field.extend(r.text.chars());
+        self.field.extend(charset::encode(r.charset, &r.text).chars());
         self.fixes.push(r.fix);
         if let Some(k) = r.key {
             self.replays += 1;
@@ -130,12 +129,20 @@ impl T {
             match c {
                 b'<' => self.tap(VK_BACK),
                 b' ' => self.tap(VK_SPACE),
-                b'.' => self.tap(VK_OEM_PERIOD),
                 b'0'..=b'9' => self.tap(c as u16),
                 b'A'..=b'Z' => self.hold(VK_LSHIFT, |t| {
                     t.tap(c as u16);
                 }),
-                _ => self.tap(c.to_ascii_uppercase() as u16),
+                b'a'..=b'z' => self.tap(c.to_ascii_uppercase() as u16),
+                _ => {
+                    let key = |shift| (0..256).find(|&vk| us_char(vk, shift) == Some(c as char));
+                    match key(false) {
+                        Some(vk) => self.tap(vk),
+                        None => self.hold(VK_LSHIFT, |t| {
+                            t.tap(key(true).unwrap());
+                        }),
+                    }
+                }
             };
         }
         self
@@ -198,7 +205,7 @@ fn vni() {
     t.fresh().typ("a").hold(VK_LSHIFT, |t| {
         t.tap(VK_1);
     });
-    assert_eq!(t.field(), "a1", "Shift+số không làm dấu");
+    assert_eq!(t.field(), "a!", "Shift+số không làm dấu");
 }
 
 #[test]
@@ -413,11 +420,11 @@ fn auto_cap() {
     t.fresh().typ("a").hold(VK_LSHIFT, |t| {
         t.tap(VK_OEM_2);
     });
-    assert_eq!(t.typ(" b").field(), "a B", "sau dấu ?");
+    assert_eq!(t.typ(" b").field(), "a? B", "sau dấu ?");
     t.fresh().typ("a.").hold(VK_LSHIFT, |t| {
         t.tap(VK_OEM_7);
     });
-    assert_eq!(t.typ(" b").field(), "a. B", "sau dấu chấm và nháy đóng");
+    assert_eq!(t.typ(" b").field(), "a.\" B", "sau dấu chấm và nháy đóng");
     t.fresh().typ("a. ").0.mouse_click();
     assert_eq!(t.typ("b").field(), "a. b", "click chuột thì thôi");
     t.opts(0);
@@ -503,7 +510,7 @@ fn func_keys() {
         t.key(VK_F5, true);
         t.hold(VK_LSHIFT, |t| {
             t.hold(VK_LMENU, |t| {
-                for (vk, eaten) in [(VK_F5, true), (VK_SPACE, true), (VK_F4, false), (VK_F7, false), (VK_A, false)] {
+                for (vk, eaten) in [(VK_F5, true), (VK_SPACE, true), (VK_F4, true), (VK_F10, false), (VK_A, false)] {
                     assert_eq!(t.key(vk, false), eaten, "{vk}");
                     assert_eq!(t.key(vk, true), eaten, "{vk}");
                 }
@@ -513,4 +520,55 @@ fn func_keys() {
     assert!(t.enabled(), "Ctrl+Shift+Alt+F5 không bật/tắt");
     t.0.s.set_func(FUNC_KEYS);
     assert!(!t.key(VK_F5, false), "không có phím bổ trợ thì không chiếm F5");
+}
+
+#[test]
+fn methods_keep_old_bits() {
+    for (opts, method) in [(OPT_W_ALONE, 0), (OPT_VNI, 1), (0, 4), (OPT_VNI | OPT_W_ALONE, 1)] {
+        assert_eq!(method_of(opts), method);
+    }
+    for method in 0..methods::NAMES.len() {
+        let opts = with_method(OPT_MACRO | OPT_VNI | OPT_METHOD, method);
+        assert_eq!((method_of(opts), opts & OPT_MACRO), (method, OPT_MACRO));
+    }
+}
+
+#[test]
+fn viqr_marks_and_macros() {
+    let mut t = T::new();
+    t.opts(with_method(OPT_MACRO | OPT_AUTO_CAP, 2));
+    check(
+        &mut t,
+        &[
+            ("Vie^.t Nam", "Việt Nam"),
+            ("ho.c bai", "học bai"),
+            ("ho.c\\. bai", "học. Bai"),
+            ("ko.", "kọ"),
+            ("vn.", "Cộng hòa xã hội chủ nghĩa Việt Nam độc lập."),
+            ("a\\? b", "a? B"),
+        ],
+    );
+}
+
+#[test]
+fn legacy_charsets() {
+    let mut t = T::new();
+    t.opts(OPT_MACRO);
+    for (cs, cases) in [
+        (1, [("tieesng", "tieáng"), ("ees<", ""), ("tieesng <<<<", "ti"), ("ko ", "khoâng "), ("ddaauf", "ñaàu")]),
+        (
+            2,
+            [
+                ("tieesng", "tiÕng"),
+                ("ees<", ""),
+                ("tieesng <<<<", "ti"),
+                ("ko ", "kh«ng "),
+                ("dduwowngf", "®\u{AD}êng"),
+            ],
+        ),
+        (3, [("tieesng", "tiê\u{301}ng"), ("ees<", ""), ("tieesng <<<<", "ti"), ("ko ", "không "), ("as", "a\u{301}")]),
+    ] {
+        t.0.s.set_charset(Pick::Typing, cs);
+        check(&mut t, &cases);
+    }
 }

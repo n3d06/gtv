@@ -4,8 +4,10 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
+use crate::data::charset;
 use crate::data::macros::Expansion;
 use crate::input::emit::{Fix, KeyIn, Req};
+use crate::input::methods;
 use crate::input::telex::{Edit, Telex};
 
 pub const WM_GTV_STATE: u32 = WM_APP + 2;
@@ -46,7 +48,7 @@ const fn func_bits(keys: &[u32]) -> u32 {
     bits
 }
 
-pub const FUNC_KEYS: u32 = func_bits(&[1, 2, 5, 8, 9, 11, 12]);
+pub const FUNC_KEYS: u32 = func_bits(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12]);
 pub const FUNC_DEFAULT: u32 = (HK_CTRL | HK_SHIFT | HK_ALT) << 16 | FUNC_KEYS;
 
 pub fn key_name(vk: u16) -> Option<String> {
@@ -89,10 +91,37 @@ pub const OPT_CLIPBOARD: u32 = 16384;
 pub const OPT_MACRO_OFF: u32 = 32768;
 pub const OPT_SELECT: u32 = 65536;
 pub const OPT_GAMES: u32 = 131072;
-pub const OPT_ALL: u32 = 262143;
+/// Ba bit: 0 là kiểu gõ cũ (OPT_VNI, OPT_W_ALONE), khác 0 là số của kiểu gõ trong METHOD_BITS.
+pub const OPT_METHOD: u32 = 7 << 18;
+pub const OPT_ALL: u32 = (1 << 21) - 1;
 pub const OPT_DEFAULT: u32 = OPT_MACRO | OPT_AUTO_UPDATE;
 
+const METHOD_MASK: u32 = OPT_METHOD | OPT_VNI | OPT_W_ALONE;
+/// Cùng thứ tự với methods::NAMES.
+const METHOD_BITS: [u32; methods::NAMES.len()] = [OPT_W_ALONE, OPT_VNI, 1 << 18, 2 << 18, 0, 3 << 18, 4 << 18, 5 << 18];
+
+pub fn method_of(opts: u32) -> usize {
+    let bits = if opts & OPT_METHOD != 0 { opts & OPT_METHOD } else { opts & METHOD_MASK };
+    METHOD_BITS.iter().position(|&b| b == bits).unwrap_or(1)
+}
+
+pub fn with_method(opts: u32, method: usize) -> u32 {
+    METHOD_BITS.get(method).map_or(opts, |bits| opts & !METHOD_MASK | bits)
+}
+
+/// Các bảng mã đã chọn, năm bit mỗi bảng.
+#[derive(Clone, Copy)]
+pub enum Pick {
+    Typing = 0,
+    FuncKey = 5,
+    From = 10,
+    To = 15,
+}
+
+pub const CHARSETS_DEFAULT: u32 = (charset::VIQR << 5 | charset::TCVN3 << 10) as u32;
+
 pub struct Settings {
+    charsets: AtomicU32,
     enabled: AtomicBool,
     hotkey: AtomicU32,
     options: AtomicU32,
@@ -121,6 +150,7 @@ fn notify(msg: u32, wp: usize) {
 impl Settings {
     pub const fn new() -> Self {
         Self {
+            charsets: AtomicU32::new(CHARSETS_DEFAULT),
             enabled: AtomicBool::new(true),
             hotkey: AtomicU32::new(HOTKEY_DEFAULT),
             options: AtomicU32::new(0),
@@ -168,6 +198,23 @@ impl Settings {
 
     pub fn set_func(&self, v: u32) {
         self.func.store(v & (0xF << 16 | FUNC_KEYS), Relaxed);
+    }
+
+    pub fn charsets(&self) -> u32 {
+        self.charsets.load(Relaxed)
+    }
+
+    pub fn set_charsets(&self, v: u32) {
+        self.charsets.store(v, Relaxed);
+    }
+
+    pub fn charset(&self, pick: Pick) -> usize {
+        let cs = (self.charsets() >> pick as u32 & 31) as usize;
+        if cs < charset::NAMES.len() { cs } else { charset::UNICODE }
+    }
+
+    pub fn set_charset(&self, pick: Pick, cs: usize) {
+        self.set_charsets(self.charsets() & !(31 << pick as u32) | (cs as u32) << pick as u32);
     }
 
     pub fn options(&self) -> u32 {
@@ -257,6 +304,27 @@ fn mods_after_up(mods: u32, vk: u16) -> u32 {
         _ => 0,
     };
     mods & !bit
+}
+
+/// Chữ của phím trên bàn phím US.
+pub fn us_char(vk: u16, shift: bool) -> Option<char> {
+    let pair = match vk {
+        VK_A..=VK_Z => return Some(vk as u8 as char),
+        VK_0..=VK_9 => [vk as u8, b")!@#$%^&*("[(vk - VK_0) as usize]],
+        VK_OEM_1 => *b";:",
+        VK_OEM_PLUS => *b"=+",
+        VK_OEM_COMMA => *b",<",
+        VK_OEM_MINUS => *b"-_",
+        VK_OEM_PERIOD => *b".>",
+        VK_OEM_2 => *b"/?",
+        VK_OEM_3 => *b"`~",
+        VK_OEM_4 => *b"[{",
+        VK_OEM_5 => *b"\\|",
+        VK_OEM_6 => *b"]}",
+        VK_OEM_7 => *b"'\"",
+        _ => return None,
+    };
+    Some(pair[shift as usize] as char)
 }
 
 fn is_modifier(vk: u16) -> bool {
@@ -358,8 +426,14 @@ impl<H: Host> Engine<H> {
             self.mask_alt_win();
         }
         let sent = self.host.push(Req { key: Some(Self::key_in(k)), ..Req::default() });
-        self.host.push(Req { backspaces: e.backspaces, text: e.text, fix: self.fix(e.backspaces), ..Req::default() });
+        self.host.push(self.request(e, None));
         sent
+    }
+
+    fn request(&self, e: Edit, key: Option<KeyIn>) -> Req {
+        let charset = self.s.charset(Pick::Typing);
+        let backspaces = charset::width(charset, &e.removed);
+        Req { backspaces, text: e.text, charset, key, fix: self.fix(backspaces), vars: None }
     }
 
     fn fix(&self, backspaces: usize) -> Fix {
@@ -379,9 +453,7 @@ impl<H: Host> Engine<H> {
         let Some(e) = self.tx.restore() else {
             return false;
         };
-        let fix = self.fix(e.backspaces);
-        let key = Some(Self::key_in(k));
-        let sent = self.host.push(Req { backspaces: e.backspaces, text: e.text, key, fix, ..Req::default() });
+        let sent = self.host.push(self.request(e, Some(Self::key_in(k))));
         self.tx.reset();
         sent
     }
@@ -423,11 +495,14 @@ impl<H: Host> Engine<H> {
             return false;
         }
         let words = [self.tx.word_with_digits(), self.tx.word()];
-        let found = words.into_iter().flatten().find_map(|w| Some((w.chars().count(), self.host.expand(&w)?)));
-        let Some((backspaces, Expansion { text, vars })) = found else {
+        let found = words.into_iter().flatten().find_map(|w| {
+            let expansion = self.host.expand(&w)?;
+            Some((w, expansion))
+        });
+        let Some((removed, Expansion { text, vars })) = found else {
             return false;
         };
-        let req = Req { backspaces, text, vars, key: Some(Self::key_in(k)), fix: self.fix(backspaces) };
+        let req = Req { vars, ..self.request(Edit { removed, text }, Some(Self::key_in(k))) };
         if !self.host.push(req) {
             return false;
         }
@@ -515,8 +590,7 @@ impl<H: Host> Engine<H> {
         }
         let opts = self.s.options();
         self.tx.old_style = opts & OPT_OLD_STYLE != 0;
-        self.tx.w_alone = opts & OPT_W_ALONE != 0;
-        self.tx.vni = opts & OPT_VNI != 0;
+        self.tx.keys = methods::keys(method_of(opts));
         self.tx.fjwz = opts & OPT_FJWZ != 0;
         self.tx.strict_marks = opts & OPT_STRICT_MARKS != 0;
         self.tx.no_spell = opts & OPT_NO_SPELL != 0;
@@ -527,11 +601,14 @@ impl<H: Host> Engine<H> {
         let typing = active && !self.win.blocked && !self.win.excluded && mods & (CTRL | ALT | WIN) == 0;
         let cap = if typing && enabled && opts & OPT_AUTO_CAP != 0 { self.next_cap(vk, shift) } else { Cap::No };
         let cap = std::mem::replace(&mut self.cap, cap);
+        let symbol = us_char(vk, shift).filter(|c| typing && !c.is_alphanumeric() && self.host.types_ascii(vk, fg));
         let edit = if !typing {
             self.tx.reset();
             None
         } else if vk == VK_BACK {
-            self.tx.backspace()
+            let last = self.tx.last().map(String::from).unwrap_or_default();
+            let wide = charset::width(self.s.charset(Pick::Typing), &last) > 1;
+            self.tx.backspace().or(wide.then_some(Edit { removed: last, text: String::new() }))
         } else if (VK_A..=VK_Z).contains(&vk) && self.host.types_ascii(vk, fg) {
             if !self.host.pending() {
                 self.caps = self.host.caps_lock();
@@ -540,25 +617,24 @@ impl<H: Host> Engine<H> {
             if shift ^ self.caps {
                 self.tx.key(c)
             } else if cap == Cap::Next {
-                self.tx.key(c).or(Some(Edit { backspaces: 0, text: c.into() }))
+                self.tx.key(c).or(Some(Edit { removed: String::new(), text: c.into() }))
             } else {
                 self.tx.key(c.to_ascii_lowercase())
             }
         } else if (VK_0..=VK_9).contains(&vk) && !shift && self.host.types_ascii(vk, fg) {
-            let d = vk as u8 as char;
-            if self.tx.vni {
-                self.tx.key(d)
-            } else {
-                self.tx.digit(d);
-                None
-            }
+            self.tx.key(vk as u8 as char)
         } else if (VK_NUMPAD0..=VK_NUMPAD9).contains(&vk) {
             self.tx.digit((b'0' + (vk - VK_NUMPAD0) as u8) as char);
             None
+        } else if let Some(e) = symbol.and_then(|c| self.tx.symbol(c)) {
+            if !e.text.ends_with(symbol.unwrap_or_default()) {
+                self.cap = Cap::No; // dấu chấm vừa thành dấu nặng, không phải hết câu
+            }
+            Some(e)
         } else if self.expand_macro(k) || self.restore_wrong(k) {
             return true;
         } else if inserts_one_char(vk) {
-            self.tx.break_word();
+            self.tx.end(symbol.unwrap_or(' '));
             None
         } else {
             self.tx.reset();
@@ -568,8 +644,7 @@ impl<H: Host> Engine<H> {
         let Some(e) = edit else {
             return self.replay_if_pending(k);
         };
-        let fix = self.fix(e.backspaces);
-        if self.host.push(Req { backspaces: e.backspaces, text: e.text, fix, ..Req::default() }) {
+        if self.host.push(self.request(e, None)) {
             return self.swallow(vk);
         }
         self.tx.reset();

@@ -11,6 +11,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VK_BACK, VK_INSERT, VK_LEFT, VK_LSHIFT, VK_RETURN, VK_SHIFT,
 };
 
+use crate::data::charset;
 use crate::data::vars::system::System;
 use crate::data::vars::{self, Case};
 use crate::input::clip::Clip;
@@ -44,6 +45,8 @@ pub enum Fix {
 pub struct Req {
     pub backspaces: usize,
     pub text: String,
+    /// Bảng mã để gửi `text`; `backspaces` đã tính theo bảng này.
+    pub charset: usize,
     pub vars: Option<(String, Case)>,
     pub key: Option<KeyIn>,
     pub fix: Fix,
@@ -119,7 +122,7 @@ fn deliver<T>(ins: &[T], mut send: impl FnMut(&[T]) -> usize) -> usize {
 
 fn send(r: &Req, clip: &mut Clip) {
     let expanded = r.vars.as_ref().map(|(key, case)| vars::expand(&r.text, key, *case, &mut System(clip)));
-    let text = expanded.as_ref().unwrap_or(&r.text);
+    let text = charset::encode(r.charset, expanded.as_ref().unwrap_or(&r.text));
     let mut ins = Vec::new();
     match r.fix {
         Fix::None => {}

@@ -12,12 +12,13 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
+use crate::data::charset;
 use crate::input::engine::{self, *};
-use crate::input::hook;
+use crate::input::{hook, methods};
 use crate::sys::update::{self, State};
 use crate::sys::{autostart, process, wide};
 use crate::ui::window::{self, Class, Ctl, Win, ctl, pal};
-use crate::ui::{game_list, list_editor, macro_editor, tray};
+use crate::ui::{converter, game_list, list_editor, macro_editor, method_editor, tray};
 
 const ID_CLOSE: i32 = IDOK;
 const ID_EXIT: i32 = 10;
@@ -25,6 +26,8 @@ const ID_DEFAULT: i32 = 11;
 const ID_SAVE: i32 = 12;
 const ID_CHARSET: i32 = 13;
 const ID_METHOD: i32 = 14;
+
+const ID_CUSTOM: i32 = 63;
 
 const ID_DRAWN: i32 = 20;
 const ID_HOME: i32 = 20;
@@ -86,11 +89,11 @@ const fn push(text: &'static str, id: i32, rect: [i32; 4]) -> Ctl {
 
 static CTLS: [Ctl; 69] = [
     ctl(Class::Static, "Bảng mã", LABEL, 60, [30, 38, 84, 20]),
-    ctl(Class::Combo, "", COMBO, ID_CHARSET, [121, 37, 230, 200]),
+    ctl(Class::Combo, "", COMBO, ID_CHARSET, [121, 37, 230, 330]),
     ctl(Class::Button, "...", PUSH | OFF, 61, [361, 37, 25, 22]),
     ctl(Class::Static, "Kiểu gõ", LABEL, 62, [30, 68, 84, 20]),
     ctl(Class::Combo, "", COMBO, ID_METHOD, [121, 67, 230, 200]),
-    ctl(Class::Button, "...", PUSH | OFF, 63, [361, 67, 25, 22]),
+    ctl(Class::Button, "...", PUSH, ID_CUSTOM, [361, 67, 25, 22]),
     ctl(Class::Button, "Đóng", BS_DEFPUSHBUTTON as u32 | GROUP, ID_CLOSE, [419, 25, 75, 31]),
     push("Thoát", ID_EXIT, [419, 66, 75, 31]),
     ctl(Class::Button, "Cơ bản", TAB | GROUP, ID_TAB, [13, 107, 91, 30]),
@@ -129,12 +132,12 @@ static CTLS: [Ctl; 69] = [
     check("Win", ID_FUNC_MOD + 3, 162, 206, 44),
     check("F1 (Bật TV)", ID_FUNC + 1, 36, 232, 114),
     check("F2 (Tắt TV)", ID_FUNC + 2, 36, 260, 114),
-    off("F3 (Unicode)", ID_FUNC + 3, 36, 289, 114),
-    off("F4", ID_FUNC + 4, 36, 317, 37),
-    ctl(Class::Combo, "", COMBO | OFF, ID_FUNC_CHARSET, [74, 317, 196, 200]),
+    check("F3 (Unicode)", ID_FUNC + 3, 36, 289, 114),
+    check("F4", ID_FUNC + 4, 36, 317, 37),
+    ctl(Class::Combo, "", COMBO, ID_FUNC_CHARSET, [74, 317, 196, 330]),
     check("F5 (Cài đặt)", ID_FUNC + 5, 153, 232, 149),
-    off("F6 (Tool chuyển mã)", ID_FUNC + 6, 153, 260, 149),
-    off("F7 (C.Mã Clipboard)", ID_FUNC + 7, 153, 289, 149),
+    check("F6 (Tool chuyển mã)", ID_FUNC + 6, 153, 260, 149),
+    check("F7 (C.Mã Clipboard)", ID_FUNC + 7, 153, 289, 149),
     check("F8 (Bảng gõ tắt)", ID_FUNC + 8, 307, 232, 186),
     check("F9 (Bật/Tắt Gõ tắt)", ID_FUNC + 9, 307, 260, 186),
     check("F11 (Bật/Tắt loại trừ app.)", ID_FUNC + 11, 307, 289, 186),
@@ -160,9 +163,9 @@ static CTLS: [Ctl; 69] = [
 ];
 
 const TIPS: [(i32, &str); 46] = [
-    (ID_CHARSET, "Bảng mã kí tự. Hiện bộ gõ chỉ có Unicode"),
+    (ID_CHARSET, "Bảng mã kí tự, tuỳ theo bộ Font mà chọn mã phù hợp"),
     (ID_METHOD, "Phương thức đặt dấu tiếng Việt"),
-    (63, "Người dùng tự định nghĩa phương thức đặt dấu (chưa hỗ trợ)"),
+    (ID_CUSTOM, "Người dùng tự định nghĩa phương thức đặt dấu"),
     (ID_NEW_STYLE, "Sử dụng oà, uý thay cho òa, úy, ví dụ Hoà, Thuý thay cho Hòa, Thúy"),
     (ID_FREE_MARK, "Đặt dấu tự do sau nguyên âm hoặc cuối từ"),
     (
@@ -202,12 +205,12 @@ const TIPS: [(i32, &str); 46] = [
     (ID_RESTORE_KEY, KEY_TIP),
     (ID_FUNC + 1, "Bật gõ tiếng Việt"),
     (ID_FUNC + 2, "Tắt gõ tiếng Việt"),
-    (ID_FUNC + 3, "Chuyển sang mã Unicode (chưa hỗ trợ)"),
-    (ID_FUNC + 4, "Chuyển sang mã theo lựa chọn (chưa hỗ trợ)"),
-    (ID_FUNC_CHARSET, "Bảng mã tuỳ chọn khi nhấn phím tắt F4 (chưa hỗ trợ)"),
+    (ID_FUNC + 3, "Chuyển sang mã Unicode"),
+    (ID_FUNC + 4, "Chuyển sang mã theo lựa chọn"),
+    (ID_FUNC_CHARSET, "Bảng mã tuỳ chọn khi nhấn phím tắt F4"),
     (ID_FUNC + 5, "Hộp thoại cài đặt bộ gõ"),
-    (ID_FUNC + 6, "Công cụ chuyển mã (chưa hỗ trợ)"),
-    (ID_FUNC + 7, "Chuyển mã cho đoạn text được copy sẵn trong Clipboard (chưa hỗ trợ)"),
+    (ID_FUNC + 6, "Công cụ chuyển mã"),
+    (ID_FUNC + 7, "Chuyển mã cho đoạn text được copy sẵn trong Clipboard, theo bảng mã đã chọn ở công cụ chuyển mã"),
     (ID_FUNC + 8, "Bảng định nghĩa gõ tắt"),
     (ID_FUNC + 9, "Bật/Tắt Gõ tắt"),
     (ID_FUNC + 11, "Bật/Tắt loại trừ ứng dụng"),
@@ -318,8 +321,6 @@ const OPTS: [(i32, u32, bool); 15] = [
     (ID_AUTO_UPDATE, OPT_AUTO_UPDATE, true),
 ];
 
-const METHODS: [(&str, u32); 3] = [("Telex", OPT_W_ALONE), ("VNI", OPT_VNI), ("Telex đơn giản", 0)];
-
 pub fn hwnd() -> HWND {
     if WIN.is_open() { WIN.hwnd() } else { null_mut() }
 }
@@ -328,18 +329,8 @@ pub fn is_open() -> bool {
     WIN.is_open()
 }
 
-pub fn method() -> usize {
-    match SETTINGS.options() & (OPT_VNI | OPT_W_ALONE) {
-        0 => 2,
-        OPT_W_ALONE => 0,
-        _ => 1,
-    }
-}
-
 pub fn set_method(i: usize) {
-    if let Some((_, bits)) = METHODS.get(i) {
-        tray::set_options(SETTINGS.options() & !(OPT_VNI | OPT_W_ALONE) | bits);
-    }
+    tray::set_options(engine::with_method(SETTINGS.options(), i));
 }
 
 pub fn refresh() {
@@ -355,7 +346,13 @@ pub fn refresh() {
     }
     WIN.enable(ID_AUTO_RESTORE, opts & OPT_NO_SPELL == 0);
     WIN.enable(ID_MACRO_OFF, opts & OPT_MACRO != 0);
-    window::send(WIN.item(ID_METHOD), CB_SETCURSEL, method(), 0);
+    for (id, i) in [
+        (ID_METHOD, engine::method_of(opts)),
+        (ID_CHARSET, SETTINGS.charset(Pick::Typing)),
+        (ID_FUNC_CHARSET, SETTINGS.charset(Pick::FuncKey)),
+    ] {
+        window::send(WIN.item(id), CB_SETCURSEL, i, 0);
+    }
 
     let (hk, restore, func) = (SETTINGS.hotkey(), SETTINGS.restore(), SETTINGS.func());
     for i in 0..4 {
@@ -591,13 +588,12 @@ extern "system" fn key_box_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: us
 
 fn fill_boxes() {
     let add = |id, s: &str| window::send(WIN.item(id), CB_ADDSTRING, 0, wide(s).as_ptr() as LPARAM);
-    add(ID_CHARSET, "Unicode");
-    add(ID_FUNC_CHARSET, "VIQR");
-    for (name, _) in METHODS {
-        add(ID_METHOD, name);
+    for name in charset::NAMES {
+        add(ID_CHARSET, name);
+        add(ID_FUNC_CHARSET, name);
     }
-    for id in [ID_CHARSET, ID_FUNC_CHARSET] {
-        window::send(WIN.item(id), CB_SETCURSEL, 0, 0);
+    for name in methods::NAMES {
+        add(ID_METHOD, name);
     }
     for i in 0..3 {
         unsafe { SetWindowSubclass(WIN.item(ID_TAB + i), Some(tab_proc), 1, i as usize) };
@@ -618,6 +614,7 @@ fn on_command(id: i32) {
         ID_HOME => return update::open_home(),
         ID_ADMIN => return tray::switch_admin(),
         ID_EXCLUDES => return list_editor::show(WIN.hwnd()),
+        ID_CUSTOM => return method_editor::show(WIN.hwnd()),
         ID_MACROS => return macro_editor::show(WIN.hwnd()),
         ID_UPDATE => return tray::on_update(),
         ID_TAB..=23 => {
@@ -638,6 +635,7 @@ fn on_command(id: i32) {
             tray::set_restore(RESTORE_DEFAULT);
             tray::set_func(FUNC_DEFAULT);
             tray::set_options(OPT_DEFAULT);
+            tray::set_charsets(CHARSETS_DEFAULT);
             tray::set_sound(true);
         }
         _ => {}
@@ -645,8 +643,13 @@ fn on_command(id: i32) {
     refresh();
 }
 
-fn on_method() {
-    set_method(window::send(WIN.item(ID_METHOD), CB_GETCURSEL, 0, 0) as usize);
+fn on_select(id: i32) {
+    let i = window::send(WIN.item(id), CB_GETCURSEL, 0, 0) as usize;
+    match id {
+        ID_METHOD => set_method(i),
+        ID_CHARSET => tray::set_charset(Pick::Typing, i),
+        _ => tray::set_charset(Pick::FuncKey, i),
+    }
 }
 
 extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -660,9 +663,9 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_COMMAND => {
             let (id, code) = ((wp & 0xFFFF) as i32, (wp >> 16) as u32);
-            if id == ID_METHOD {
+            if matches!(id, ID_METHOD | ID_CHARSET | ID_FUNC_CHARSET) {
                 if code == CBN_SELCHANGE {
-                    on_method();
+                    on_select(id);
                 }
             } else if code == BN_CLICKED {
                 on_command(id);
@@ -674,7 +677,7 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let id = cd.hdr.idFrom as i32;
             let drawn = cd.hdr.hwndFrom == WIN.item(id)
                 && id >= ID_DRAWN
-                && !matches!(id, ID_MACROS | ID_UPDATE | ID_EXCLUDES | 61 | 63 | 313);
+                && !matches!(id, ID_MACROS | ID_UPDATE | ID_EXCLUDES | 61 | ID_CUSTOM | 313);
             if cd.hdr.code == NM_CUSTOMDRAW && drawn { draw_item(cd) } else { 0 }
         }
         WM_SETCURSOR if wp as HWND == WIN.item(ID_HOME) => unsafe {
@@ -721,6 +724,8 @@ pub fn show() {
 
 pub fn dialog_message(msg: &MSG) -> bool {
     game_list::dialog_message(msg)
+        || converter::dialog_message(msg)
+        || method_editor::dialog_message(msg)
         || list_editor::dialog_message(msg)
         || macro_editor::dialog_message(msg)
         || WIN.dialog_message(msg)

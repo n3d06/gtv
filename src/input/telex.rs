@@ -1,3 +1,5 @@
+use crate::input::methods::{Act, Keys, TELEX_SIMPLE};
+
 pub const MAX_CHARS: usize = 32;
 const MAX_GAP: u8 = 8;
 
@@ -36,8 +38,8 @@ const CLOSED_RIMES: &[&str] = &[
     "uy", "uyê",
 ];
 
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Mark {
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Mark {
     #[default]
     None,
     Circ,
@@ -56,15 +58,14 @@ struct Ch {
 
 #[derive(Debug, PartialEq)]
 pub struct Edit {
-    pub backspaces: usize,
+    pub removed: String,
     pub text: String,
 }
 
-#[derive(Default)]
+#[derive(Clone)]
 pub struct Telex {
     pub old_style: bool,
-    pub w_alone: bool,
-    pub vni: bool,
+    pub keys: Keys,
     pub fjwz: bool,
     pub strict_marks: bool,
     pub no_spell: bool,
@@ -80,6 +81,8 @@ pub struct Telex {
     /// Phần đầu của từ, tới chữ số cuối cùng: "k2" trong "k2a". Chỉ dùng để tra gõ tắt.
     head: String,
     prev_raw: Option<String>,
+    /// Phím trước là phím thoát, như `\` của VIQR.
+    escaped: bool,
 }
 
 fn is_vowel(c: u8) -> bool {
@@ -114,12 +117,29 @@ fn upper(c: char) -> char {
 
 fn diff(old: &[char], new: &[char]) -> Edit {
     let p = old.iter().zip(new).take_while(|(a, b)| a == b).count();
-    Edit { backspaces: old.len() - p, text: new[p..].iter().collect() }
+    Edit { removed: old[p..].iter().collect(), text: new[p..].iter().collect() }
 }
 
 impl Telex {
     pub fn new() -> Self {
-        Self { raw: Some(String::new()), ..Self::default() }
+        Self {
+            old_style: false,
+            keys: TELEX_SIMPLE,
+            fjwz: false,
+            strict_marks: false,
+            no_spell: false,
+            literal: false,
+            ch: Vec::new(),
+            tone: 0,
+            dead: false,
+            prev: Vec::new(),
+            prev_tone: 0,
+            gap: 0,
+            raw: Some(String::new()),
+            head: String::new(),
+            prev_raw: None,
+            escaped: false,
+        }
     }
 
     pub fn reset(&mut self) {
@@ -129,6 +149,7 @@ impl Telex {
         self.gap = 0;
         self.raw = Some(String::new());
         self.head.clear();
+        self.escaped = false;
     }
 
     pub fn restore(&mut self) -> Option<Edit> {
@@ -182,6 +203,10 @@ impl Telex {
         (!self.dead && !self.ch.is_empty()).then(|| self.render().into_iter().collect())
     }
 
+    pub fn last(&self) -> Option<char> {
+        if self.dead { None } else { self.render().last().copied() }
+    }
+
     pub fn word_with_digits(&self) -> Option<String> {
         (!self.dead && !self.head.is_empty()).then(|| self.head.chars().chain(self.render()).collect())
     }
@@ -194,6 +219,7 @@ impl Telex {
 
     pub fn break_word(&mut self) {
         self.head.clear();
+        self.escaped = false;
         if self.dead {
             self.reset();
             return;
@@ -278,18 +304,6 @@ impl Telex {
         }
     }
 
-    fn tone_of(&self, c: u8) -> usize {
-        match (self.vni, c) {
-            (true, b'1'..=b'5') => (c - b'0') as usize,
-            (false, b's') => 1,
-            (false, b'f') => 2,
-            (false, b'r') => 3,
-            (false, b'x') => 4,
-            (false, b'j') => 5,
-            _ => 0,
-        }
-    }
-
     fn toggle_mark(&mut self, i: usize, mark: Mark, c: u8, up: bool) -> bool {
         if self.ch[i].mark == mark {
             self.ch[i].mark = Mark::None;
@@ -325,11 +339,18 @@ impl Telex {
         self.toggle_mark(i, Mark::Circ, c, up)
     }
 
-    fn circ(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
-        if ne == self.ch.len() && ne - ns < 3 && in_set(self.ch[ns..ne].iter().map(|x| x.c).chain([c]), NUCLEI) {
+    fn circ(&mut self, ns: usize, ne: usize, vowels: &[u8], c: u8, up: bool) -> bool {
+        if is_vowel(c)
+            && ne == self.ch.len()
+            && ne - ns < 3
+            && in_set(self.ch[ns..ne].iter().map(|x| x.c).chain([c]), NUCLEI)
+        {
             return false;
         }
-        (ns..ne).rev().find(|&i| self.ch[i].c == c && self.near(i)).is_some_and(|i| self.circ_at(ns, i, c, up))
+        (ns..ne)
+            .rev()
+            .find(|&i| vowels.contains(&self.ch[i].c) && self.near(i))
+            .is_some_and(|i| self.circ_at(ns, i, c, up))
     }
 
     fn near(&self, i: usize) -> bool {
@@ -343,9 +364,9 @@ impl Telex {
         b"uoa".iter().find_map(|&c| (ns..ne).find(|&i| self.ch[i].c == c))
     }
 
-    fn w(&mut self, ns: usize, ne: usize, up: bool) -> bool {
+    fn w(&mut self, ns: usize, ne: usize, alone: bool, c: u8, up: bool) -> bool {
         if ne == ns {
-            if !self.w_alone {
+            if !alone {
                 return false;
             }
             self.ch.push(Ch { c: b'u', mark: Mark::Horn, up, from_w: true });
@@ -354,7 +375,7 @@ impl Telex {
         if !self.near(ne - 1) {
             return false;
         }
-        if self.horn_pair(ns, ne, b'w', up) {
+        if self.horn_pair(ns, ne, c, up) {
             return true;
         }
         let Some(i) = self.w_target(ns, ne) else {
@@ -365,34 +386,16 @@ impl Telex {
         if x.mark != want {
             x.mark = want;
         } else if x.from_w {
-            *x = Ch { c: b'w', mark: Mark::None, up: x.up, from_w: false };
+            *x = Ch { c, mark: Mark::None, up: x.up, from_w: false };
         } else {
             x.mark = Mark::None;
-            self.append(b'w', up);
+            self.append(c, up);
         }
         true
     }
 
-    fn vni_key(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
-        if matches!(c, b'6'..=b'8') && ne > ns && !self.near(ne - 1) {
-            return false;
-        }
-        match c {
-            b'0' => self.clear_tone(),
-            b'6' => (ns..ne)
-                .rev()
-                .find(|&i| matches!(self.ch[i].c, b'a' | b'e' | b'o'))
-                .is_some_and(|i| self.circ_at(ns, i, c, up)),
-            b'7' => {
-                self.horn_pair(ns, ne, c, up)
-                    || (ns..ne)
-                        .find(|&i| matches!(self.ch[i].c, b'u' | b'o'))
-                        .is_some_and(|i| self.toggle_mark(i, Mark::Horn, c, up))
-            }
-            b'8' => (ns..ne).find(|&i| self.ch[i].c == b'a').is_some_and(|i| self.toggle_mark(i, Mark::Breve, c, up)),
-            b'9' => self.stroke(c, up),
-            _ => false,
-        }
+    fn first(&self, ns: usize, ne: usize, vowels: &[u8]) -> Option<usize> {
+        (ns..ne).find(|&i| vowels.contains(&self.ch[i].c)).filter(|_| self.near(ne - 1))
     }
 
     fn stroke(&mut self, c: u8, up: bool) -> bool {
@@ -406,62 +409,138 @@ impl Telex {
     }
 
     fn apply(&mut self, c: u8, up: bool) -> bool {
-        let (ns, ne, valid) = self.parse();
-        if self.literal || !valid && !self.no_spell {
+        let act = self.keys.get(c);
+        if self.literal || act == Act::None {
             return false;
         }
-        let tone = self.tone_of(c);
-        if tone > 0 {
-            if ne == ns {
-                return false;
-            }
-            if self.tone == tone {
-                self.tone = 0;
-                self.append(c, up);
-            } else if self.no_spell || self.tone_fits(ne, tone) {
-                self.tone = tone;
-            } else {
-                return false;
-            }
+        if let Act::Letter(base, mark, capital) = act {
+            self.ch.push(Ch { c: base, mark, up: up || capital, from_w: false });
             return true;
         }
-        if self.vni {
-            return self.vni_key(ns, ne, c, up);
+        let (ns, ne, valid) = self.parse();
+        if !valid && !self.no_spell {
+            return false;
         }
-        match c {
-            b'z' => self.clear_tone(),
-            b'a' | b'e' | b'o' => self.circ(ns, ne, c, up),
-            b'w' => self.w(ns, ne, up),
-            b'd' => self.stroke(c, up),
-            _ => false,
+        match act {
+            Act::Tone(0) => self.clear_tone(),
+            Act::Tone(tone) => self.set_tone(ns, ne, tone as usize, c, up),
+            Act::Circ => self.circ(ns, ne, b"aeo", c, up),
+            Act::CircOf(v) => self.circ(ns, ne, &[v], c, up),
+            Act::Hook => self.w(ns, ne, false, c, up),
+            Act::W => self.w(ns, ne, true, c, up),
+            Act::W2 => self.w(ns, ne, !self.ch.is_empty(), c, up),
+            Act::Horn => {
+                ne > ns && self.near(ne - 1) && self.horn_pair(ns, ne, c, up)
+                    || self.first(ns, ne, b"uo").is_some_and(|i| self.toggle_mark(i, Mark::Horn, c, up))
+            }
+            Act::HornOf(v) => self.first(ns, ne, &[v]).is_some_and(|i| self.toggle_mark(i, Mark::Horn, c, up)),
+            Act::Breve => self.first(ns, ne, b"a").is_some_and(|i| self.toggle_mark(i, Mark::Breve, c, up)),
+            Act::Stroke => self.stroke(c, up),
+            Act::None | Act::Escape | Act::Letter(..) => false,
         }
+    }
+
+    fn set_tone(&mut self, ns: usize, ne: usize, tone: usize, c: u8, up: bool) -> bool {
+        if ne == ns {
+            return false;
+        }
+        if self.tone == tone {
+            self.tone = 0;
+            self.append(c, up);
+        } else if self.no_spell || self.tone_fits(ne, tone) {
+            self.tone = tone;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn is_full(&self) -> bool {
+        self.ch.len() >= MAX_CHARS - 1
+    }
+
+    /// Phím sau phím thoát: nếu đáng lẽ nó bỏ dấu cho từ trước thì thay phím thoát bằng chính nó.
+    fn unescape(&mut self, wc: char) -> Option<Edit> {
+        if !std::mem::take(&mut self.escaped) || self.gap != 1 || !self.ch.is_empty() {
+            return None;
+        }
+        let mut t = self.clone();
+        t.ch.clone_from(&self.prev);
+        t.tone = self.prev_tone;
+        let (c, up) = (wc.to_ascii_lowercase() as u8, wc.is_ascii_uppercase());
+        if !t.apply(c, up) {
+            return None;
+        }
+        if wc.is_ascii_alphabetic() {
+            self.ch.clone_from(&self.prev);
+            self.tone = self.prev_tone;
+            self.append(c, up);
+            self.raw = None;
+            self.gap = 0;
+        }
+        Some(Edit { removed: (self.escape_key()?).into(), text: wc.into() })
+    }
+
+    fn escape_key(&self) -> Option<char> {
+        self.keys.list().find(|k| k.1 == Act::Escape).map(|k| k.0)
+    }
+
+    /// Phím không phải chữ cái, chữ số. None là phím không có tác dụng: gọi tiếp `end`.
+    pub fn symbol(&mut self, wc: char) -> Option<Edit> {
+        if let Some(e) = self.unescape(wc) {
+            return Some(e);
+        }
+        if self.dead || self.is_full() {
+            return None;
+        }
+        let old = self.render();
+        if !self.apply(wc as u8, false) {
+            return None;
+        }
+        let new = self.render();
+        if self.ch.last().is_some_and(|x| x.c == wc as u8) {
+            self.ch.pop();
+            let word = self.render();
+            self.raw = word.iter().all(char::is_ascii).then(|| word.iter().collect());
+            self.break_word();
+        } else if let Some(raw) = &mut self.raw {
+            raw.push(wc);
+        }
+        Some(diff(&old, &new))
+    }
+
+    pub fn end(&mut self, wc: char) {
+        let escape = !self.literal && self.keys.get(wc as u8) == Act::Escape && !self.ch.is_empty();
+        self.break_word();
+        self.escaped = escape && self.gap == 1;
     }
 
     pub fn key(&mut self, wc: char) -> Option<Edit> {
         let digit = wc.is_ascii_digit();
-        let (c, up) = match wc {
-            'A'..='Z' => (wc.to_ascii_lowercase() as u8, true),
-            'a'..='z' => (wc as u8, false),
-            '0'..='9' if self.vni => (wc as u8, false),
-            _ => {
-                self.break_word();
-                return None;
+        if !wc.is_ascii_alphanumeric() {
+            let edit = if wc.is_ascii_graphic() { self.symbol(wc) } else { None };
+            if edit.is_none() {
+                self.end(wc);
             }
-        };
-        let full = self.ch.len() >= MAX_CHARS - 1;
-        if digit && (self.dead || full) {
+            return edit;
+        }
+        if let Some(e) = self.unescape(wc) {
+            return Some(e);
+        }
+        if digit && (self.dead || self.is_full() || self.keys.get(wc as u8) == Act::None) {
             self.digit(wc);
             return None;
         }
         if self.dead {
             return None;
         }
-        if full {
+        if self.is_full() {
             self.dead = true;
             self.gap = 0;
             return None;
         }
 
+        let (c, up) = (wc.to_ascii_lowercase() as u8, wc.is_ascii_uppercase());
         let old = self.render();
         if !self.apply(c, up) {
             if digit {
@@ -481,6 +560,7 @@ impl Telex {
     }
 
     pub fn backspace(&mut self) -> Option<Edit> {
+        self.escaped = false;
         if self.dead {
             self.reset();
             return None;

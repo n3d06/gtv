@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
-use windows_sys::Win32::System::Diagnostics::Debug::Beep;
+use windows_sys::Win32::System::Diagnostics::Debug::{Beep, MessageBeep};
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
@@ -16,17 +16,17 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::{PCSTR, PCWSTR, w};
 
-use crate::data::{exclude, macros, typed_games};
+use crate::data::{charset, exclude, macros, typed_games};
 use crate::input::engine::{
-    self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_GAMES, OPT_MACRO, OPT_NO_EXCLUDE, OPT_NO_SPELL,
-    OPT_SHOW_PANEL, RESTORE_DEFAULT, SETTINGS, WM_GTV_FUNC, WM_GTV_STATE,
+    self, CHARSETS_DEFAULT, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_GAMES, OPT_MACRO, OPT_NO_EXCLUDE,
+    OPT_NO_SPELL, OPT_SHOW_PANEL, Pick, RESTORE_DEFAULT, SETTINGS, WM_GTV_FUNC, WM_GTV_STATE,
 };
-use crate::input::hook;
+use crate::input::{hook, methods};
 use crate::sys::registry::{self, APP_KEY};
 use crate::sys::update::{self, State, WM_GTV_UPDATE};
 use crate::sys::{autostart, file_name, games, process, title_of, wide, windows_dir};
 use crate::ui::window::{self, Slot};
-use crate::ui::{game_list, list_editor, macro_editor, settings};
+use crate::ui::{converter, game_list, list_editor, macro_editor, settings};
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_GTV_SHOW: u32 = WM_APP + 5;
@@ -37,11 +37,13 @@ const ID_MACROS: usize = 3;
 const ID_SPELL: usize = 4;
 const ID_MACRO: usize = 5;
 const ID_EXCLUDE: usize = 6;
-const ID_UNICODE: usize = 7;
+const ID_CONVERT: usize = 7;
 const ID_RESTART: usize = 8;
 const ID_RESTART_ADMIN: usize = 9;
 const ID_ABOUT: usize = 10;
+const ID_CONVERT_CLIPBOARD: usize = 11;
 const ID_METHOD: usize = 20;
+const ID_CHARSET: usize = 40;
 const TIMER_TRIM_ONCE: usize = 1;
 const TIMER_TRIM: usize = 2;
 const TIMER_FILES: usize = 3;
@@ -70,6 +72,7 @@ const SOUND_VALUE: PCWSTR = w!("Sound");
 const FUNC: PCWSTR = w!("FuncKeys");
 const RESTORE: PCWSTR = w!("RestoreKey");
 const OPTIONS: PCWSTR = w!("Options");
+const CHARSETS: PCWSTR = w!("Charsets");
 const REOPEN_SETTINGS: PCWSTR = w!("ReopenSettings");
 
 fn wnd() -> HWND {
@@ -276,6 +279,7 @@ fn load_settings() {
     SETTINGS.set_func(registry::get_dword(APP_KEY, FUNC).unwrap_or(FUNC_DEFAULT));
     SOUND.store(registry::get_dword(APP_KEY, SOUND_VALUE).is_none_or(|v| v != 0), Relaxed);
     SETTINGS.set_options(registry::get_dword(APP_KEY, OPTIONS).unwrap_or(OPT_DEFAULT));
+    SETTINGS.set_charsets(registry::get_dword(APP_KEY, CHARSETS).unwrap_or(CHARSETS_DEFAULT));
 }
 
 pub fn sound() -> bool {
@@ -298,6 +302,16 @@ pub fn set_options(opts: u32) {
     registry::set_dword(APP_KEY, OPTIONS, SETTINGS.options());
     list_editor::refresh();
     check_foreground();
+}
+
+pub fn set_charsets(v: u32) {
+    SETTINGS.set_charsets(v);
+    registry::set_dword(APP_KEY, CHARSETS, v);
+}
+
+pub fn set_charset(pick: Pick, cs: usize) {
+    SETTINGS.set_charset(pick, cs);
+    set_charsets(SETTINGS.charsets());
 }
 
 pub fn set_restore(hk: u32) {
@@ -426,6 +440,7 @@ pub fn reload_files() {
         list_editor::reload();
         check_foreground();
     }
+    methods::reload_if_changed();
     if typed_games::reload_if_changed() {
         game_list::reload();
         check_foreground();
@@ -509,8 +524,8 @@ enum Item {
 use Item::{Cmd, Line, Off, Sub};
 
 static MENU: [Item; 20] = [
-    Off("Chuyển mã"),
-    Off("Chuyển mã Clipboard"),
+    Cmd("Chuyển mã", ID_CONVERT),
+    Cmd("Chuyển mã Clipboard", ID_CONVERT_CLIPBOARD),
     Cmd("Bảng gõ tắt", ID_MACROS),
     Sub(
         "Lựa chọn khác",
@@ -526,36 +541,35 @@ static MENU: [Item; 20] = [
     Sub(
         "Kiểu gõ khác",
         &[
-            Off("VIQR"),
-            Off("Microsoft VI Layout"),
-            Cmd("Telex đơn giản", ID_METHOD + 2),
-            Off("Telex đơn giản 2"),
-            Off("Telex + VNI"),
-            Off("Tự định nghĩa"),
+            Cmd("VIQR", ID_METHOD + 2),
+            Cmd("Microsoft VI Layout", ID_METHOD + 3),
+            Cmd("Telex đơn giản", ID_METHOD + 4),
+            Cmd("Telex đơn giản 2", ID_METHOD + 5),
+            Cmd("Telex + VNI", ID_METHOD + 6),
+            Cmd("Tự định nghĩa", ID_METHOD + 7),
         ],
     ),
     Line,
-    Cmd("Unicode", ID_UNICODE),
-    Off("VNI Windows"),
-    Off("TCVN3 (ABC)"),
+    Cmd("Unicode", ID_CHARSET),
+    Cmd("VNI Windows", ID_CHARSET + 1),
+    Cmd("TCVN3 (ABC)", ID_CHARSET + 2),
     Sub(
         "Bảng mã khác",
         &[
-            Off("Unicode tổ hợp"),
-            Off("UTF-8 Literal"),
-            Off("X UTF-8"),
-            Off("VIQR"),
-            Off("Vietnamese locale CP 1258"),
-            Off("NCR Decimal"),
-            Off("NCR Hex"),
-            Off("VISCII"),
-            Off("VPS"),
-            Off("BK HCM 1"),
-            Off("BK HCM 2"),
-            Off("Vietware F"),
-            Off("Vietware X"),
-            Off("Unicode C String"),
-            Off("VNU"),
+            Cmd("Unicode tổ hợp", ID_CHARSET + 3),
+            Cmd("UTF-8 Literal", ID_CHARSET + 4),
+            Cmd("VIQR", ID_CHARSET + 5),
+            Cmd("Vietnamese locale CP 1258", ID_CHARSET + 6),
+            Cmd("NCR Decimal", ID_CHARSET + 7),
+            Cmd("NCR Hex", ID_CHARSET + 8),
+            Cmd("VISCII", ID_CHARSET + 9),
+            Cmd("VPS", ID_CHARSET + 10),
+            Cmd("BK HCM 1", ID_CHARSET + 11),
+            Cmd("BK HCM 2", ID_CHARSET + 12),
+            Cmd("Vietware F", ID_CHARSET + 13),
+            Cmd("Vietware X", ID_CHARSET + 14),
+            Cmd("Unicode C String", ID_CHARSET + 15),
+            Cmd("VNU", ID_CHARSET + 16),
             Off("Tự động thay đổi"),
         ],
     ),
@@ -574,8 +588,8 @@ fn is_checked(id: usize) -> bool {
         ID_SPELL => opts & OPT_NO_SPELL == 0,
         ID_MACRO => opts & OPT_MACRO != 0,
         ID_EXCLUDE => opts & OPT_NO_EXCLUDE == 0,
-        ID_UNICODE => true,
-        ID_METHOD.. => id - ID_METHOD == settings::method(),
+        ID_CHARSET.. => id - ID_CHARSET == SETTINGS.charset(Pick::Typing),
+        ID_METHOD.. => id - ID_METHOD == engine::method_of(opts),
         _ => false,
     }
 }
@@ -620,9 +634,15 @@ fn show_menu() {
     on_menu(cmd);
 }
 
+fn beep(ok: bool) {
+    unsafe { MessageBeep(if ok { MB_OK } else { MB_ICONWARNING }) };
+}
+
 fn on_menu(cmd: usize) {
     let flip = |bit| set_options(SETTINGS.options() ^ bit);
     match cmd {
+        ID_CONVERT => return converter::show(settings::hwnd()),
+        ID_CONVERT_CLIPBOARD => return beep(converter::convert_clipboard().is_ok()),
         ID_MACROS => return macro_editor::show(settings::hwnd()),
         ID_SETTINGS => return settings::show(),
         ID_ABOUT => return about(),
@@ -632,6 +652,7 @@ fn on_menu(cmd: usize) {
         ID_SPELL => flip(OPT_NO_SPELL),
         ID_MACRO => flip(OPT_MACRO),
         ID_EXCLUDE => flip(OPT_NO_EXCLUDE),
+        ID_CHARSET.. => set_charset(Pick::Typing, cmd - ID_CHARSET),
         ID_METHOD.. => settings::set_method(cmd - ID_METHOD),
         _ => {}
     }
@@ -657,7 +678,14 @@ fn about() {
 fn on_func_key(n: usize) {
     match n {
         1 | 2 if SETTINGS.enabled() != (n == 1) => SETTINGS.toggle(),
+        3 | 4 => {
+            set_charset(Pick::Typing, if n == 3 { charset::UNICODE } else { SETTINGS.charset(Pick::FuncKey) });
+            settings::refresh();
+            beep(true);
+        }
         5 => settings::show(),
+        6 => converter::show(settings::hwnd()),
+        7 => beep(converter::convert_clipboard().is_ok()),
         8 => macro_editor::show(settings::hwnd()),
         9 | 11 => {
             set_options(SETTINGS.options() ^ if n == 9 { OPT_MACRO } else { OPT_NO_EXCLUDE });

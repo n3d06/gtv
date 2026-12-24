@@ -27,7 +27,7 @@ Windows -> input/hook.rs -> input/engine.rs -> input/telex.rs
 
 1. `hook.rs` nhận phím từ hook toàn hệ thống, bỏ qua phím do chính mình gửi (nhận ra bằng `MAGIC`).
 2. `engine.rs` xử lý phím tắt, gõ tắt, tự viết hoa, app loại trừ, rồi đưa chữ cho `telex.rs`.
-3. `telex.rs` trả về `Edit`: cần xóa mấy chữ và gõ thêm gì. `None` là cho phím đi qua.
+3. `telex.rs` trả về `Edit`: cần xóa những chữ nào và gõ thêm gì. `None` là cho phím đi qua.
 4. `emit.rs` gửi Backspace và chữ mới trên luồng riêng. Khi còn phím chờ gửi, phím gõ tiếp cũng xếp hàng để không đảo thứ tự.
 
 ## Thư mục
@@ -35,18 +35,22 @@ Windows -> input/hook.rs -> input/engine.rs -> input/telex.rs
 | File | Việc |
 |---|---|
 | `src/main.rs` | Khởi động, chỉ cho một bản chạy |
-| `src/input/telex.rs` | Luật đặt dấu Telex, VNI. Không gọi Windows |
+| `src/input/telex.rs` | Luật đặt dấu, chung cho mọi kiểu gõ. Không gọi Windows |
+| `src/input/methods.rs` | Mỗi kiểu gõ là một bảng phím -> hành động (`Act`) |
 | `src/input/engine.rs` | Tùy chọn (`OPT_*`, `SETTINGS`), phím tắt, trạng thái từ. Hỏi Windows qua trait `Host` |
 | `src/input/hook.rs` | Hook bàn phím và chuột, nhận diện app |
 | `src/input/emit.rs`, `clip.rs` | Gửi phím; gửi qua clipboard |
 | `src/data/` | `macro.txt` (gõ tắt), `exclude.txt` (app loại trừ) |
 | `src/data/vars.rs`, `number.rs` | Biến trong gõ tắt; đọc số thành chữ |
+| `src/data/charset.rs` | Bảng mã (TCVN3, VNI...), chuyển mã. Không gọi Windows |
 | `src/sys/` | Registry, tự khởi động, danh sách game của Windows, quyền admin, kiểm tra bản mới |
 | `src/ui/window.rs` | Khung cửa sổ chung: tỉ lệ DPI, nền tối, phông |
 | `src/ui/settings.rs` | Bảng điều khiển |
 | `src/ui/macro_editor.rs` | Bảng gõ tắt |
 | `src/ui/list_editor.rs` | Danh sách app loại trừ |
 | `src/ui/game_list.rs` | Danh sách game Windows đã nhận ra |
+| `src/ui/method_editor.rs` | Kiểu gõ tự định nghĩa |
+| `src/ui/converter.rs` | Công cụ chuyển mã |
 | `src/ui/list_view.rs` | Lệnh dùng chung cho các danh sách trên |
 | `src/ui/tray.rs` | Icon khay, menu, lưu cài đặt |
 | `src/selftest.rs` | Chế độ `--selftest`, không phải unit test |
@@ -63,6 +67,21 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - Biến trong gõ tắt (`%dd/MM/yyyy%`, `%CLIPBOARD%`...) nằm ở `src/data/vars.rs`. Luồng gửi phím mới tính giá trị, không tính trong hook, vì đọc clipboard có thể chậm. Chữ giữa hai dấu `%` mà không phải biến thì để nguyên; muốn gõ đúng dấu `%` thì viết `\%`. Chưa có âm lịch. `%COUNTER%` nhớ trong khóa `Counters`, xóa dòng gõ tắt rồi lưu thì đếm lại từ đầu.
 - Mỗi dòng `macro.txt` là `chữ tắt - nội dung`. Chỗ xuống dòng ghi là `⏎`. Cũng đọc được `:`, `=`, và `||` của EVKey. Chữ tắt gồm chữ cái và chữ số, có ít nhất một chữ cái. Với VNI, phím số nào đang là dấu thì vẫn thành dấu, nên `2a1` không gõ ra được.
 
+## Kiểu gõ và bảng mã
+
+- Kiểu gõ nằm trong `Options`: Telex, VNI và Telex đơn giản giữ bit của bản cũ, các kiểu khác dùng ba bit `OPT_METHOD`. Đọc và ghi qua `method_of`, `with_method`. Thêm kiểu gõ thì thêm vào cuối `NAMES`.
+- Kiểu gõ tự định nghĩa lưu ở `method.txt`, mỗi dòng `HÀNH_ĐỘNG = phím`, tên hành động giống EVKey. File trống thì gõ như Telex.
+- Phím không phải chữ và số đi qua `symbol`. Trả về `None` là phím không bỏ dấu, khi đó mới xét gõ tắt rồi gọi `end`.
+- VIQR: `chao.` ra `chạo`, muốn có dấu chấm thì gõ `chao\.`. Dấu `\` chỉ mất đi khi phím sau nó đáng lẽ bỏ dấu, nên `c:\data` vẫn nguyên.
+- Các bảng mã đã chọn nằm trong giá trị `Charsets`: năm bit mỗi bảng (`Pick`), từ bit 20 là tùy chọn của công cụ chuyển mã. Số của bảng mã là vị trí trong `charset::NAMES`, chỉ thêm vào cuối.
+- `telex.rs` luôn làm việc với Unicode. `engine.rs` tính số Backspace theo bảng mã (`charset::width`), `emit.rs` đổi chữ sang bảng mã lúc gửi.
+- Chữ mã cũ được gửi dưới dạng Unicode như Windows hiểu theo bảng 1252: byte B8 là `¸`.
+- `charset/tables.txt`: mỗi dòng một bảng, mỗi chữ có dấu là các byte hex, cùng thứ tự với `LETTERS`. Lấy từ EVKey, có hai chỗ đã sửa vì bản gốc trùng mã hoặc không đổi được ra byte: `Ặ` của BK HCM 1 là 9E, `Ỉ` của VPS là B7. Cả hai suy từ thứ tự của bảng, chưa đối chiếu với phông thật.
+- TCVN3, Vietware F, VNU dùng chung mã cho chữ hoa và chữ thường có dấu, nên chuyển về Unicode ra chữ thường.
+- Khi chuyển sang VIQR, dấu câu sau nguyên âm được thêm `\` để đọc lại không thành dấu thanh.
+- Chuyển clipboard chỉ chuyển chữ, chưa giữ định dạng HTML hay RTF như EVKey. File bảng mã cũ ghi theo byte, còn lại ghi UTF-8.
+- F3, F4 đổi bảng mã đang gõ. Không có X UTF-8 vì trên Windows nó giống hệt Unicode. Chưa có bảng mã theo từng app.
+
 ## Luật đặt dấu dễ nhầm
 
 - Từ kết thúc bằng `c`, `ch`, `p`, `t` chỉ nhận dấu sắc, nặng. Nhờ đó `metro`, `matrix` không bị đặt dấu.
@@ -72,7 +91,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - `dead`: từ đã phục hồi hoặc quá dài, không đặt dấu nữa cho tới hết từ.
 - `raw` giữ các phím đã gõ để phục hồi từ. Xóa lùi giữa từ có dấu thì `raw` là `None`, vì không biết phím nào còn.
 - Tắt kiểm tra chính tả (`no_spell`) thì đặt dấu cả vào từ sai chính tả, kể cả `càt`.
-- Cố ý khác EVKey: `[` và `]` không thành ơ, ư; `khuow` ra `khuơ`.
+- Cố ý khác EVKey: `[` và `]` không thành ơ, ư trong Telex; `khuow` ra `khuơ`.
 
 ## Gửi phím
 

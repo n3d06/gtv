@@ -16,7 +16,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::data::macros::Expansion;
 use crate::data::{exclude, macros};
 use crate::input::emit::{self, Fix, Req};
-use crate::input::engine::{Engine, Host, Key, OPT_NO_EXCLUDE, OPT_NO_PAD, OPT_SELECT, OPT_US_ONLY, SETTINGS, Window};
+use crate::input::engine::{
+    Engine, Host, Key, OPT_NO_EXCLUDE, OPT_NO_PAD, OPT_SELECT, OPT_US_ONLY, SETTINGS, Window, us_char,
+};
 use crate::log::{self, KeyEvent, log};
 use crate::sys::process::{self, Process};
 use crate::sys::title_of;
@@ -103,7 +105,7 @@ impl Host for System {
             if SETTINGS.options() & OPT_US_ONLY != 0 && !LATIN_LANGS.contains(&(hkl as usize & 0x3FF)) {
                 return false;
             }
-            MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, hkl) & 0x7FFF_FFFF == vk as u32
+            MapVirtualKeyExW(vk as u32, MAPVK_VK_TO_CHAR, hkl) & 0x7FFF_FFFF == us_char(vk, false).map_or(0, u32::from)
         }
     }
 

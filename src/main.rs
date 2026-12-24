@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::{BOOL, w};
 
 use crate::data::{exclude, macros, typed_games};
-use crate::input::{emit, hook};
+use crate::input::{emit, hook, methods};
 use crate::log::log;
 use crate::sys::autostart;
 use crate::ui::tray;
@@ -79,6 +79,7 @@ fn main() {
 
     exclude::init();
     typed_games::init();
+    methods::init();
     macros::init();
     log::start_keys();
     if !emit::start() || !hook::start() {

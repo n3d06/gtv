@@ -138,6 +138,29 @@ fn decode(data: &[u8]) -> String {
 }
 
 fn read_text() -> Option<String> {
+    with_text(decode)
+}
+
+/// Cả đoạn chữ người dùng đã chép, để chuyển mã.
+pub fn copied_text() -> Option<String> {
+    let all = |data: &[u8]| {
+        let units = data.as_chunks().0.iter().map(|&b| u16::from_le_bytes(b)).take_while(|&u| u != 0);
+        String::from_utf16_lossy(&units.collect::<Vec<_>>())
+    };
+    with_text(all).filter(|t| !t.is_empty())
+}
+
+fn bytes_of(text: &str) -> Vec<u8> {
+    wide(text).iter().flat_map(|u| u.to_le_bytes()).collect()
+}
+
+pub fn copy(text: &str) -> bool {
+    let Some(_open) = Open::new() else { return false };
+    unsafe { EmptyClipboard() };
+    put(CF_UNICODETEXT, &bytes_of(text))
+}
+
+fn with_text(read: impl Fn(&[u8]) -> String) -> Option<String> {
     let _open = Open::new()?;
     if !owner_responds() {
         return None;
@@ -148,7 +171,7 @@ fn read_text() -> Option<String> {
         if p.is_null() {
             return None;
         }
-        let text = decode(std::slice::from_raw_parts(p as *const u8, GlobalSize(h)));
+        let text = read(std::slice::from_raw_parts(p as *const u8, GlobalSize(h)));
         GlobalUnlock(h);
         Some(text)
     }
@@ -189,8 +212,7 @@ impl Clip {
                 None => return false,
             },
         };
-        let data = wide(text).iter().flat_map(|u| u.to_le_bytes()).collect();
-        let ok = write_all(&open, &[(CF_UNICODETEXT, data)]);
+        let ok = write_all(&open, &[(CF_UNICODETEXT, bytes_of(text))]);
         if !ok {
             write_all(&open, &old);
             return false;

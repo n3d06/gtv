@@ -1,13 +1,14 @@
 use super::*;
+use crate::input::methods;
 
 fn type_key(t: &mut Telex, field: &mut Vec<char>, k: char) -> bool {
     let edit = if k == '<' { t.backspace() } else { t.key(k) };
     match edit {
         Some(e) => {
-            if e.backspaces > field.len() {
+            if !field.ends_with(&e.removed.chars().collect::<Vec<_>>()) {
                 return false;
             }
-            field.truncate(field.len() - e.backspaces);
+            field.truncate(field.len() - e.removed.chars().count());
             field.extend(e.text.chars());
         }
         None if k == '<' => {
@@ -212,7 +213,7 @@ fn old_style() {
 #[test]
 fn w_alone() {
     check(&[("w", "ư"), ("ww", "w"), ("tw", "tư"), ("W", "Ư"), ("tws", "tứ")], || Telex {
-        w_alone: true,
+        keys: methods::TELEX,
         ..Telex::new()
     });
 }
@@ -265,7 +266,7 @@ fn vni() {
             ("thuo73", "thuở"),
             ("thuo7ng", "thương"),
         ],
-        || Telex { vni: true, ..Telex::new() },
+        || Telex { keys: methods::VNI, ..Telex::new() },
     );
 }
 
@@ -295,7 +296,7 @@ fn strict_marks() {
     );
     check(&[("vie6t5", "việt"), ("viet65", "viet65"), ("d9i", "đi"), ("di9", "di9")], || Telex {
         strict_marks: true,
-        vni: true,
+        keys: methods::VNI,
         ..Telex::new()
     });
 }
@@ -345,7 +346,7 @@ fn restore() {
         let mut t = typed(keys);
         let mut field = t.render();
         if let Some(e) = t.restore() {
-            field.truncate(field.len() - e.backspaces);
+            field.truncate(field.len() - e.removed.chars().count());
             field.extend(e.text.chars());
         }
         field.into_iter().collect::<String>()
@@ -364,15 +365,19 @@ fn restore() {
 #[test]
 fn fuzz_no_spell() {
     fuzz(Telex { no_spell: true, ..Telex::new() });
-    fuzz(Telex { no_spell: true, vni: true, strict_marks: true, ..Telex::new() });
+    fuzz(Telex { no_spell: true, keys: methods::VNI, strict_marks: true, ..Telex::new() });
 }
 
 fn fuzz(telex: Telex) {
-    let vni = telex.vni;
+    let vni = telex.keys == methods::VNI;
     let keys: Vec<char> =
         if vni { "aeiouydqgnhtcmpAEOUD0123456789<<< ." } else { "aeiouydwsfrxjzqgnhtcmpAEOUWDS<<< .1" }
             .chars()
             .collect();
+    fuzz_keys(telex, &keys);
+}
+
+fn fuzz_keys(telex: Telex, keys: &[char]) {
     let mut t = telex;
     let mut field = Vec::new();
     let mut rng = 12345u32;
@@ -399,5 +404,78 @@ fn fuzz_telex() {
 
 #[test]
 fn fuzz_vni() {
-    fuzz(Telex { vni: true, ..Telex::new() });
+    fuzz(Telex { keys: methods::VNI, ..Telex::new() });
+}
+
+#[test]
+fn telex_vni() {
+    check(&[("vie6tj", "việt"), ("vieet5", "việt"), ("dduong72", "đường"), ("w", "ư"), ("a11", "a1")], || {
+        Telex { keys: methods::TELEX_VNI, ..Telex::new() }
+    });
+}
+
+#[test]
+fn telex_simple_2() {
+    check(&[("w", "w"), ("tw", "tư"), ("thw", "thư"), ("a w", "a w"), ("tuw", "tư")], || Telex {
+        keys: methods::keys(5),
+        ..Telex::new()
+    });
+}
+
+#[test]
+fn viqr() {
+    check(
+        &[
+            ("vie^.t", "việt"),
+            ("ddu+o+.c", "được"),
+            ("ddu*o*.c", "được"),
+            ("tie^'ng", "tiếng"),
+            ("a(n", "ăn"),
+            ("a\\'", "a'"),
+            ("chao\\. ", "chao. "),
+            ("chao..", "chao."),
+            ("chao..<.", "chạo"),
+            ("d\\d", "dd"),
+            ("c:\\data", "c:\\data"),
+            ("a\\b", "a\\b"),
+            ("a\\ .", "a\\ ."),
+            ("th.", "th."),
+            ("a^ (b) 1.5", "â (b) 1.5"),
+        ],
+        || Telex { keys: methods::VIQR, ..Telex::new() },
+    );
+}
+
+#[test]
+fn microsoft() {
+    check(&[("vi3t9", "việt"), ("0[]c9", "được"), ("ti38ng", "tiếng"), (")i", "Đi"), ("{", "Ư")], || Telex {
+        keys: methods::keys(3),
+        ..Telex::new()
+    });
+}
+
+#[test]
+fn custom() {
+    let make = || {
+        let mut keys = methods::EMPTY;
+        for (key, act) in
+            [(';', Act::Tone(1)), ('q', Act::Circ), ('[', Act::HornOf(b'u')), (']', Act::HornOf(b'o')), ('=', Act::W)]
+        {
+            keys.set(key, act);
+        }
+        Telex { keys, ..Telex::new() }
+    };
+    check(
+        &[("tieqng;", "tiếng"), ("u[", "ư"), ("o]", "ơ"), ("u]", "u]"), ("=", "ư"), ("==", "="), ("a;;", "a;")],
+        make,
+    );
+}
+
+#[test]
+fn fuzz_other_methods() {
+    for method in 2..methods::CUSTOM {
+        let t = Telex { keys: methods::keys(method), ..Telex::new() };
+        let keys = "aeiouydwsngtcAEOUD0123456789'`?~.^+*(\\[]{<<<< .";
+        fuzz_keys(t, &keys.chars().collect::<Vec<_>>());
+    }
 }
