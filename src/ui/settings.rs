@@ -170,14 +170,28 @@ fn set_check(id: i32, on: bool) {
 
 fn show_tab(tab: usize) {
     CUR_TAB.store(tab, Relaxed);
+    let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     for c in CTLS.iter().filter(|c| c.id >= 100) {
         let on = c.id / 100 == tab as i32 + 1;
-        unsafe { ShowWindow(WIN.item(c.id), if on { SW_SHOWNA } else { SW_HIDE }) };
+        let flags = keep | if on { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+        unsafe { SetWindowPos(WIN.item(c.id), null_mut(), 0, 0, 0, 0, flags) };
     }
     for i in 0..3 {
         set_check(ID_TAB + i, i == tab as i32);
     }
-    unsafe { InvalidateRect(WIN.hwnd(), std::ptr::null(), 1) };
+    let [x, y, w, h] = PAGE.map(|v| WIN.scale(v));
+    let r = RECT { left: x, top: y, right: x + w, bottom: y + h };
+    unsafe {
+        RedrawWindow(WIN.hwnd(), &r, null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
+}
+
+extern "system" fn tab_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, tab: usize) -> LRESULT {
+    let r = unsafe { DefSubclassProc(h, msg, wp, lp) };
+    if msg == WM_LBUTTONDOWN && CUR_TAB.load(Relaxed) != tab {
+        show_tab(tab);
+    }
+    r
 }
 
 fn refresh_update() {
@@ -493,6 +507,9 @@ fn fill_boxes() {
     for id in [ID_CHARSET, ID_FUNC_CHARSET] {
         window::send(WIN.item(id), CB_SETCURSEL, 0, 0);
     }
+    for i in 0..3 {
+        unsafe { SetWindowSubclass(WIN.item(ID_TAB + i), Some(tab_proc), 1, i as usize) };
+    }
     for (id, restore) in [(ID_HK_KEY, 0), (ID_RESTORE_KEY, 1)] {
         unsafe { SetWindowSubclass(WIN.item(id), Some(key_box_proc), 1, restore) };
     }
@@ -512,7 +529,13 @@ fn on_command(id: i32) {
         ID_MACROS => return macro_editor::show(WIN.hwnd()),
         ID_UPDATE if update::state() == State::Newer => return update::open_page(),
         ID_UPDATE => return tray::check_update(),
-        ID_TAB..=23 => return show_tab((id - ID_TAB) as usize),
+        ID_TAB..=23 => {
+            let tab = (id - ID_TAB) as usize;
+            if tab != CUR_TAB.load(Relaxed) {
+                show_tab(tab);
+            }
+            return;
+        }
         ID_HK_MOD..=203 => return change_hotkey(SETTINGS.hotkey() ^ 1 << (id - ID_HK_MOD + 16)),
         ID_RESTORE_MOD..=217 => return change_restore(SETTINGS.restore() ^ 1 << (id - ID_RESTORE_MOD + 16)),
         ID_FUNC_MOD..=213 => tray::set_func(SETTINGS.func() ^ 1 << (id - ID_FUNC_MOD + 16)),
