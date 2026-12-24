@@ -22,6 +22,8 @@ pub const MAGIC_END: usize = 0x4754_5622;
 
 const PAD: u16 = b' ' as u16;
 
+/// Explorer và lịch sử clipboard mở clipboard ngay khi nó đổi; dán lúc đó thì app đích không đọc được.
+const CLIP_SETTLE: Duration = Duration::from_millis(100);
 const PASTE_WAIT: Duration = Duration::from_millis(30);
 const SEND_TRIES: usize = 11;
 const CLIP_HOLD: Duration = Duration::from_millis(500);
@@ -123,6 +125,10 @@ fn deliver<T>(ins: &[T], mut send: impl FnMut(&[T]) -> usize) -> usize {
 fn send(r: &Req, clip: &mut Clip) {
     let expanded = r.vars.as_ref().map(|(key, case)| vars::expand(&r.text, key, *case, &mut System(clip)));
     let text = charset::encode(r.charset, expanded.as_ref().unwrap_or(&r.text));
+    let pasted = SETTINGS.options() & OPT_CLIPBOARD != 0 && !text.is_empty() && clip.set(&text.replace('\n', "\r\n"));
+    if pasted {
+        thread::sleep(CLIP_SETTLE); // trước khi xem Shift có đang giữ không
+    }
     let mut ins = Vec::new();
     match r.fix {
         Fix::None => {}
@@ -132,7 +138,6 @@ fn send(r: &Req, clip: &mut Clip) {
     for _ in 0..r.backspaces + (r.fix == Fix::Pad) as usize {
         tap(&mut ins, VK_BACK, 0x0E, 0);
     }
-    let pasted = SETTINGS.options() & OPT_CLIPBOARD != 0 && !text.is_empty() && clip.set(&text.replace('\n', "\r\n"));
     if pasted {
         paste(&mut ins);
     } else {
@@ -152,6 +157,7 @@ fn send(r: &Req, clip: &mut Clip) {
         return;
     };
     last.Anonymous.ki.dwExtraInfo = MAGIC_END;
+    LAST_PUSH.store(unsafe { GetTickCount() }, Relaxed); // hàng đợi còn chạy thì chưa tính là kẹt
     let sent = deliver(&ins, |rest| unsafe { SendInput(rest.len() as u32, rest.as_ptr(), size_of::<INPUT>() as i32) }
         as usize);
     SENT.fetch_add(sent as u32, Relaxed);

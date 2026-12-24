@@ -101,7 +101,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 ## Gửi phím
 
 - Thanh địa chỉ và Excel bôi đen phần gợi ý, nên Backspace đầu chỉ xóa phần đó. `Fix::Pad` gõ thêm dấu cách rồi xóa thêm một chữ. `Fix::Select` dùng Shift+Trái, không dùng được cho Excel vì ở đó là chọn ô.
-- Gửi qua clipboard: mượn clipboard, dán bằng Shift+Insert, ngừng gõ 0,5 giây thì trả lại. Không sao lưu được nội dung cũ thì gửi như thường. Người dùng vừa chép thứ khác thì giữ thứ mới.
+- Gửi qua clipboard: mượn clipboard, chờ 100 ms như EVKey rồi mới dán bằng Shift+Insert, ngừng gõ 0,5 giây thì trả lại. Không sao lưu được nội dung cũ thì gửi như thường. Người dùng vừa chép thứ khác thì giữ thứ mới. Phải chờ vì Explorer và lịch sử clipboard mở clipboard ngay khi nó đổi, dán đúng lúc đó thì mất chữ; chờ thêm sau khi dán không giúp được.
 - Xuống dòng trong gõ tắt gửi bằng Shift+Enter, vì Enter làm app chat gửi tin đi.
 - `SendInput` gửi thiếu thì gửi tiếp phần còn lại, tối đa 11 lần, cách nhau 1 ms.
 - "Gợi ý 2" dùng Shift+Trái. Tiêu đề cửa sổ là bảng tính (Google Sheets, Excel Online) thì đổi sang ký tự tạm, vì ở đó Shift+Trái là chọn ô.

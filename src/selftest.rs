@@ -101,7 +101,10 @@ fn run_cases(wnd: HWND, ctl: HWND, name: &str, burst: bool) -> usize {
         pump_for(100);
         set_text(ctl, "");
         type_keys(keys, burst);
-        pump_for(400);
+        while emit::pending() {
+            pump_for(20);
+        }
+        pump_for(200);
         let got = text_of(ctl);
         if got != want {
             fails += 1;
