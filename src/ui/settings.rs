@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
-use windows_sys::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_LEFT, SS_RIGHT};
+use windows_sys::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_LEFT, SS_NOTIFY, SS_RIGHT};
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::OpenThemeDataForDpi;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_BACK, VK_DELETE};
@@ -69,6 +69,7 @@ const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
 const TAB: u32 = BS_AUTORADIOBUTTON as u32;
 const COMBO: u32 = CBS_DROPDOWNLIST as u32 | WS_VSCROLL | GROUP;
 const LABEL: u32 = SS_LEFT | SS_CENTERIMAGE | WS_GROUP;
+const KEY_LABEL: u32 = SS_RIGHT | SS_CENTERIMAGE | SS_NOTIFY | WS_GROUP;
 const OFF: u32 = WS_DISABLED;
 
 const fn check(text: &'static str, id: i32, x: i32, y: i32, w: i32) -> Ctl {
@@ -110,13 +111,13 @@ static CTLS: [Ctl; 69] = [
     push("Bảng gõ tắt", ID_MACROS, [140, 316, 84, 26]),
     check("Vẫn cho phép gõ tắt khi tắt gõ Tiếng Việt", ID_MACRO_OFF, 243, 320, 258),
     // Phím tắt
-    ctl(Class::Static, "Phím chuyển E/V", SS_RIGHT | SS_CENTERIMAGE | WS_GROUP, 206, [53, 151, 128, 19]),
+    ctl(Class::Static, "Phím chuyển E/V", KEY_LABEL, 206, [53, 151, 128, 19]),
     check("Ctrl", ID_HK_MOD, 190, 151, 44),
     check("Shift", ID_HK_MOD + 1, 235, 151, 51),
     check("Alt", ID_HK_MOD + 2, 289, 151, 38),
     check("Win", ID_HK_MOD + 3, 332, 151, 44),
     ctl(Class::Edit, "", ES_CENTER as u32 | WS_BORDER | GROUP, ID_HK_KEY, [385, 149, 52, 23]),
-    ctl(Class::Static, "Phím phục hồi từ", SS_RIGHT | SS_CENTERIMAGE | WS_GROUP, 207, [53, 177, 128, 20]),
+    ctl(Class::Static, "Phím phục hồi từ", KEY_LABEL, 207, [53, 177, 128, 20]),
     check("Ctrl", ID_RESTORE_MOD, 190, 177, 44),
     check("Shift", ID_RESTORE_MOD + 1, 235, 177, 51),
     check("Alt", ID_RESTORE_MOD + 2, 289, 177, 38),
@@ -158,6 +159,84 @@ static CTLS: [Ctl; 69] = [
     push("gotiengviet", ID_HOME, [430, 381, 76, 21]),
 ];
 
+const TIPS: [(i32, &str); 46] = [
+    (ID_CHARSET, "Bảng mã kí tự. Hiện bộ gõ chỉ có Unicode"),
+    (ID_METHOD, "Phương thức đặt dấu tiếng Việt"),
+    (63, "Người dùng tự định nghĩa phương thức đặt dấu (chưa hỗ trợ)"),
+    (ID_NEW_STYLE, "Sử dụng oà, uý thay cho òa, úy, ví dụ Hoà, Thuý thay cho Hòa, Thúy"),
+    (ID_FREE_MARK, "Đặt dấu tự do sau nguyên âm hoặc cuối từ"),
+    (
+        ID_FJWZ,
+        "Cho phép gõ được chữ f, w, j, z làm phụ âm tiếng Việt mà không bị lỗi chính tả khi sử dụng chức năng \
+         kiểm tra chính tả",
+    ),
+    (ID_AUTO_CAP, "Tự động viết hoa sau \"Enter . ! ?\" (Viết hoa đầu câu)"),
+    (
+        ID_CLIPBOARD,
+        "Sử dụng chức năng này khi một số cửa sổ không thể gõ kí tự 2 byte như Unicode, hoặc là muốn gửi phím nhanh. \
+         Chỉ sử dụng khi thật cần thiết",
+    ),
+    (ID_SPELL, "Kiểm tra chính tả cơ bản, chỉ đặt dấu được khi đúng chính tả"),
+    (
+        ID_AUTO_RESTORE,
+        "Khi từ đặt dấu bị sai chính tả, chương trình sẽ tự động khôi phục thành nguyên gốc phím nhập, chỉ thực hiện \
+         khi sử dụng chung với chức năng kiểm tra chính tả",
+    ),
+    (
+        ID_US_ONLY,
+        "Tắt gõ Tiếng Việt khi Layout bàn phím không phải Tiếng Anh hoặc Tiếng Việt, dành cho một số người gõ đa \
+         ngôn ngữ như tiếng Nhật",
+    ),
+    (ID_PAD, "Sửa lỗi dấu tiếng Việt trên thanh địa chỉ của trình duyệt Web, hoặc gợi ý của Excel"),
+    (
+        ID_SELECT,
+        "Sửa lỗi dấu tiếng Việt trên thanh địa chỉ của trình duyệt Web, hỗ trợ Chrome tốt hơn, có thể một số máy \
+         không tương thích",
+    ),
+    (ID_MACRO, "Cho phép gõ tắt"),
+    (ID_MACROS, "Bảng định nghĩa gõ tắt"),
+    (ID_MACRO_OFF, "Vẫn cho phép gõ tắt khi tắt gõ Tiếng Việt"),
+    (206, "Phím tắt để chuyển qua 2 chế độ gõ tiếng Anh và gõ tiếng Việt"),
+    (ID_HK_KEY, KEY_TIP),
+    (207, "Phím tắt để phục hồi từ tiếng Việt thành từ nguyên gốc phím nhập"),
+    (ID_RESTORE_KEY, KEY_TIP),
+    (ID_FUNC + 1, "Bật gõ tiếng Việt"),
+    (ID_FUNC + 2, "Tắt gõ tiếng Việt"),
+    (ID_FUNC + 3, "Chuyển sang mã Unicode (chưa hỗ trợ)"),
+    (ID_FUNC + 4, "Chuyển sang mã theo lựa chọn (chưa hỗ trợ)"),
+    (ID_FUNC_CHARSET, "Bảng mã tuỳ chọn khi nhấn phím tắt F4 (chưa hỗ trợ)"),
+    (ID_FUNC + 5, "Hộp thoại cài đặt bộ gõ"),
+    (ID_FUNC + 6, "Công cụ chuyển mã (chưa hỗ trợ)"),
+    (ID_FUNC + 7, "Chuyển mã cho đoạn text được copy sẵn trong Clipboard (chưa hỗ trợ)"),
+    (ID_FUNC + 8, "Bảng định nghĩa gõ tắt"),
+    (ID_FUNC + 9, "Bật/Tắt Gõ tắt"),
+    (ID_FUNC + 11, "Bật/Tắt loại trừ ứng dụng"),
+    (
+        ID_FUNC + 12,
+        "Khi bàn phím vật lý bị thay đổi, hoặc thỉnh thoảng bộ gõ không đặt dấu tiếng Việt được, hãy nhấn các phím \
+         đã chọn ở trên cùng với F12 hoặc Space",
+    ),
+    (ID_ADMIN, "Chạy bộ gõ với quyền Admin, để gõ được tiếng Việt trong các chương trình chạy quyền Admin"),
+    (ID_AUTOSTART, "Khởi động cùng Windows"),
+    (ID_SHOW_PANEL, "Hiện hộp thoại này khi khởi động"),
+    (ID_SOUND, "Bật tắt âm thanh thông báo khi chuyển chế độ gõ"),
+    (ID_VIETNAMESE, "Giao diện tiếng Việt. Hiện bộ gõ chỉ có tiếng Việt"),
+    (ID_SEND_KEYS, "Gửi phím kiểu chuẩn. Bộ gõ luôn chạy theo cách này"),
+    (ID_METRO, "Gõ tiếng Việt trong các ứng dụng Metro như Mail. Bộ gõ luôn bật chức năng này"),
+    (307, "Tuỳ chỉnh màu Tray icon (chưa hỗ trợ)"),
+    (
+        ID_EXCLUDE,
+        "Loại trừ những ứng dụng không cần nhập tiếng Việt, ví dụ như Game. Để sử dụng, chọn chức năng này và nhấn \
+         nút '...' để thêm ứng dụng muốn loại trừ",
+    ),
+    (ID_EXCLUDES, "Danh sách ứng dụng loại trừ"),
+    (309, "Nhớ thiết lập E/V cho mỗi ứng dụng và tự động chuyển theo khi đổi ứng dụng (chưa hỗ trợ)"),
+    (ID_AUTO_UPDATE, "Kiểm tra cập nhật lúc khởi động"),
+    (ID_DEFAULT, "Mọi thiết lập trở về mặc định"),
+    (ID_HOME, "Mở trang của bộ gõ"),
+];
+const KEY_TIP: &str = "Bấm phím muốn dùng vào ô này, Backspace để bỏ";
+
 const PAGE: [i32; 4] = [13, 136, 498, 222];
 const FRAMES: [[i32; 4]; 3] = [[19, 304, 483, 46], [25, 216, 471, 135], [18, 304, 485, 45]];
 
@@ -179,6 +258,7 @@ fn show_tab(tab: usize) {
     for i in 0..3 {
         set_check(ID_TAB + i, i == tab as i32);
     }
+    WIN.place_tips();
     let [x, y, w, h] = PAGE.map(|v| WIN.scale(v));
     let r = RECT { left: x, top: y, right: x + w, bottom: y + h };
     unsafe {
@@ -577,7 +657,9 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_NOTIFY => {
             let cd = unsafe { &*(lp as *const NMCUSTOMDRAW) };
             let id = cd.hdr.idFrom as i32;
-            let drawn = id >= ID_DRAWN && !matches!(id, ID_MACROS | ID_UPDATE | ID_EXCLUDES | 61 | 63 | 313);
+            let drawn = cd.hdr.hwndFrom == WIN.item(id)
+                && id >= ID_DRAWN
+                && !matches!(id, ID_MACROS | ID_UPDATE | ID_EXCLUDES | 61 | 63 | 313);
             if cd.hdr.code == NM_CUSTOMDRAW && drawn { draw_item(cd) } else { 0 }
         }
         WM_SETCURSOR if wp as HWND == WIN.item(ID_HOME) => unsafe {
@@ -597,6 +679,7 @@ pub fn show() {
     let title = format!("gotiengviet x64 - {}{admin}", update::VERSION);
     if WIN.create(w!("GotiengvietSettings"), Some(proc), &title, null_mut()) {
         fill_boxes();
+        WIN.add_tips(&TIPS);
         refresh();
         show_tab(CUR_TAB.load(Relaxed));
         WIN.show(ID_CLOSE);

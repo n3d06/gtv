@@ -3,7 +3,6 @@ use std::cell::RefCell;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::SystemServices::SS_LEFT;
-use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus, VK_DELETE};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -190,24 +189,9 @@ fn ask_close() {
     close();
 }
 
-fn pick_file() -> Option<String> {
-    let mut path = [0u16; 1024];
-    let mut o = OPENFILENAMEW {
-        lStructSize: size_of::<OPENFILENAMEW>() as u32,
-        hwndOwner: WIN.hwnd(),
-        lpstrFilter: w!("File văn bản (*.txt)\0*.txt\0Tất cả (*.*)\0*.*\0"),
-        lpstrFile: path.as_mut_ptr(),
-        nMaxFile: path.len() as u32,
-        lpstrTitle: w!("Chọn file gõ tắt"),
-        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
-        ..unsafe { std::mem::zeroed() }
-    };
-    let ok = unsafe { GetOpenFileNameW(&mut o) } != 0;
-    ok.then(|| String::from_utf16_lossy(&path[..path.iter().position(|&c| c == 0).unwrap_or(0)]))
-}
-
 fn load_file() {
-    let Some(path) = pick_file() else { return };
+    let filter = w!("File văn bản (*.txt)\0*.txt\0Tất cả (*.*)\0*.*\0");
+    let Some(path) = window::pick_file(WIN.hwnd(), w!("Chọn file gõ tắt"), filter) else { return };
     let new = std::fs::read(path).map(|b| macros::parse(&String::from_utf8_lossy(&b))).unwrap_or_default();
     if new.is_empty() {
         return window::warn(WIN.hwnd(), "Không đọc được dòng gõ tắt nào trong file này.");

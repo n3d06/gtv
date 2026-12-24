@@ -4,10 +4,10 @@ use windows_sys::Win32::System::SystemServices::SS_LEFT;
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_DELETE};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-use windows_sys::core::{BOOL, w};
+use windows_sys::core::w;
 
 use crate::data::exclude;
-use crate::sys::{process, wide};
+use crate::sys::{file_name, process, wide};
 use crate::ui::window::{self, Class, Ctl, Win, ctl, send};
 use crate::ui::{list_view, settings, tray};
 
@@ -17,28 +17,27 @@ const ID_DELETE: i32 = 10;
 const ID_LIST: i32 = 11;
 const ID_ENTRY: i32 = 12;
 const ID_LABEL: i32 = 13;
+const ID_BROWSE: i32 = 14;
 
 const GROUP: u32 = WS_GROUP | WS_TABSTOP;
 const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
 const ADD: u32 = BS_DEFPUSHBUTTON as u32 | GROUP;
-const LIST: u32 = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | GROUP;
+const ENTRY: u32 = (CBS_DROPDOWN | CBS_SORT | CBS_AUTOHSCROLL) as u32 | WS_VSCROLL | GROUP;
+const LIST: u32 = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SORTASCENDING | WS_BORDER | GROUP;
 
-static CTLS: [Ctl; 6] = [
-    ctl(Class::Static, "Chọn app đang mở hoặc gõ tên file exe:", SS_LEFT, ID_LABEL, [12, 12, 356, 20]),
-    ctl(
-        Class::Combo,
-        "",
-        (CBS_DROPDOWN | CBS_SORT | CBS_AUTOHSCROLL) as u32 | WS_VSCROLL | GROUP,
-        ID_ENTRY,
-        [12, 34, 260, 240],
-    ),
-    ctl(Class::Button, "Thêm", ADD, ID_ADD, [280, 33, 88, 28]),
-    ctl(Class::List, "", LIST, ID_LIST, [12, 72, 356, 236]),
-    ctl(Class::Button, "Xóa", PUSH, ID_DELETE, [12, 320, 88, 30]),
-    ctl(Class::Button, "Đóng", PUSH, ID_CLOSE, [280, 320, 88, 30]),
+static CTLS: [Ctl; 7] = [
+    ctl(Class::Static, "Tên file c.trình (filename.exe)", SS_LEFT, ID_LABEL, [12, 14, 334, 16]),
+    ctl(Class::Combo, "", ENTRY, ID_ENTRY, [12, 38, 256, 260]),
+    ctl(Class::Button, "...", PUSH, ID_BROWSE, [278, 38, 68, 24]),
+    ctl(Class::Button, "&Thêm", ADD, ID_ADD, [278, 74, 68, 28]),
+    ctl(Class::Button, "&Xoá", PUSH, ID_DELETE, [278, 110, 68, 28]),
+    ctl(Class::List, "", LIST, ID_LIST, [12, 74, 256, 228]),
+    ctl(Class::Button, "Đó&ng", PUSH, ID_CLOSE, [278, 274, 68, 28]),
 ];
 
-static WIN: Win = Win::new(&CTLS, (380, 362), Some(size_column));
+const TIPS: [(i32, &str); 1] = [(ID_BROWSE, "Chọn file chương trình")];
+
+static WIN: Win = Win::new(&CTLS, (361, 312), Some(size_column)).with(0, 13);
 
 fn list() -> HWND {
     WIN.item(ID_LIST)
@@ -114,21 +113,12 @@ fn delete_selected() {
     save();
 }
 
-extern "system" fn add_running_app(w: HWND, _: LPARAM) -> BOOL {
-    let visible = unsafe {
-        IsWindowVisible(w) != 0
-            && GetWindow(w, GW_OWNER).is_null()
-            && GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
-            && GetWindowTextLengthW(w) > 0
-    };
-    if let Some(exe) = visible.then(|| process::exe_of_window(w)).flatten() {
-        let name = wide(&exe);
-        let known = send(entry(), CB_FINDSTRINGEXACT, usize::MAX, name.as_ptr() as LPARAM) != CB_ERR as LRESULT;
-        if !known && find_row(&exe).is_none() {
-            send(entry(), CB_ADDSTRING, 0, name.as_ptr() as LPARAM);
-        }
+fn browse() {
+    let filter = w!("Chương trình (*.exe)\0*.exe\0");
+    if let Some(path) = window::pick_file(WIN.hwnd(), w!("Chọn chương trình"), filter) {
+        window::set_text(entry(), file_name(&path));
+        unsafe { SetFocus(entry()) };
     }
-    1
 }
 
 pub fn reload() {
@@ -150,6 +140,7 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             match (wp & 0xFFFF) as i32 {
                 ID_ADD => add(),
                 ID_DELETE => delete_selected(),
+                ID_BROWSE => browse(),
                 ID_CLOSE => WIN.close(),
                 _ => {}
             }
@@ -170,15 +161,16 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 }
 
 pub fn show(owner: HWND) {
-    if !WIN.create(w!("GotiengvietExclude"), Some(proc), "Danh sách app loại trừ", owner) {
+    if !WIN.create(w!("GotiengvietExclude"), Some(proc), "Loại trừ ứng dụng", owner) {
         return;
     }
-    list_view::init(list(), &["Tên file exe"]);
-    let hdr = window::list_header(list());
-    unsafe { SetWindowLongW(hdr, GWL_STYLE, GetWindowLongW(hdr, GWL_STYLE) | HDS_NOSIZING as i32) };
+    list_view::init(list(), &[""]);
     load_rows();
     send(entry(), CB_LIMITTEXT, 260, 0);
-    unsafe { EnumWindows(Some(add_running_app), 0) };
+    for name in process::running() {
+        send(entry(), CB_ADDSTRING, 0, wide(&name).as_ptr() as LPARAM);
+    }
+    WIN.add_tips(&TIPS);
     size_column(&WIN);
     WIN.show(ID_ENTRY);
 }

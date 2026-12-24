@@ -408,9 +408,9 @@ enum Item {
 use Item::{Cmd, Line, Off, Sub};
 
 static MENU: [Item; 20] = [
-    Off("Chuyển mã..."),
+    Off("Chuyển mã"),
     Off("Chuyển mã Clipboard"),
-    Cmd("Bảng gõ tắt...", ID_MACROS),
+    Cmd("Bảng gõ tắt", ID_MACROS),
     Sub(
         "Lựa chọn khác",
         &[
@@ -461,8 +461,8 @@ static MENU: [Item; 20] = [
     Line,
     Cmd("Khởi động lại gotiengviet", ID_RESTART),
     Cmd("Khởi động lại gotiengviet quyền Admin", ID_RESTART_ADMIN),
-    Cmd("Cài đặt...", ID_SETTINGS),
-    Cmd("About gotiengviet...", ID_ABOUT),
+    Cmd("Cài đặt", ID_SETTINGS),
+    Cmd("About gotiengviet", ID_ABOUT),
     Line,
     Cmd("Thoát", ID_EXIT),
 ];

@@ -6,6 +6,7 @@ use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, REC
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi, SystemParametersInfoForDpi,
@@ -124,6 +125,22 @@ pub fn warn(owner: HWND, text: &str) {
     unsafe { MessageBoxW(owner, wide(text).as_ptr(), w!("gotiengviet"), MB_OK | MB_ICONWARNING) };
 }
 
+pub fn pick_file(owner: HWND, title: PCWSTR, filter: PCWSTR) -> Option<String> {
+    let mut path = [0u16; 1024];
+    let mut o = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: owner,
+        lpstrFilter: filter,
+        lpstrFile: path.as_mut_ptr(),
+        nMaxFile: path.len() as u32,
+        lpstrTitle: title,
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+        ..unsafe { std::mem::zeroed() }
+    };
+    let ok = unsafe { GetOpenFileNameW(&mut o) } != 0;
+    ok.then(|| String::from_utf16_lossy(&path[..path.iter().position(|&c| c == 0).unwrap_or(0)]))
+}
+
 pub fn list_header(lv: HWND) -> HWND {
     send(lv, LVM_GETHEADER, 0, 0) as HWND
 }
@@ -169,6 +186,7 @@ pub struct Win {
     tahoma: i32,
     hwnd: Slot,
     focus: Slot,
+    tips: Slot,
     dpi: AtomicU32,
     font: Slot,
     icon_big: Slot,
@@ -201,9 +219,17 @@ extern "system" fn theme_child(h: HWND, _: LPARAM) -> BOOL {
         "edit" if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_VSCROLL != 0 => {
             theme(if d { w!("DarkMode_Explorer") } else { null() });
         }
-        "edit" | "combobox" => {
+        "edit" => {
             theme(if d { w!("DarkMode_CFD") } else { null() });
         }
+        "combobox" => unsafe {
+            theme(if d { w!("DarkMode_CFD") } else { null() });
+            let mut info: COMBOBOXINFO = std::mem::zeroed();
+            info.cbSize = size_of::<COMBOBOXINFO>() as u32;
+            if GetComboBoxInfo(h, &mut info) != 0 {
+                SetWindowTheme(info.hwndList, if d { w!("DarkMode_Explorer") } else { null() }, null());
+            }
+        },
         "syslistview32" => unsafe {
             theme(if d { w!("DarkMode_Explorer") } else { w!("Explorer") });
             SetWindowTheme(list_header(h), if d { w!("DarkMode_ItemsView") } else { null() }, null());
@@ -227,6 +253,7 @@ impl Win {
             tahoma: 0,
             hwnd: Slot::new(),
             focus: Slot::new(),
+            tips: Slot::new(),
             dpi: AtomicU32::new(96),
             font: Slot::new(),
             icon_big: Slot::new(),
@@ -280,6 +307,57 @@ impl Win {
         self.is_open() && unsafe { IsDialogMessageW(self.hwnd(), msg) } != 0
     }
 
+    pub fn add_tips(&self, tips: &[(i32, &str)]) {
+        let style = WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX | TTS_BALLOON;
+        let h = unsafe {
+            let inst = GetModuleHandleW(null());
+            CreateWindowExW(0, TOOLTIPS_CLASSW, null(), style, 0, 0, 0, 0, self.hwnd(), null_mut(), inst, null())
+        };
+        self.tips.set(h);
+        for (id, text) in tips {
+            let mut text = wide(text);
+            let mut tool = self.tool(*id);
+            tool.lpszText = text.as_mut_ptr();
+            send(h, TTM_ADDTOOLW, 0, &raw const tool as LPARAM);
+        }
+        send(h, TTM_SETDELAYTIME, TTDT_AUTOPOP as WPARAM, i16::MAX as LPARAM);
+        self.theme_tips();
+        self.place_tips();
+    }
+
+    // Ô bị mờ không nhận chuột, nên mô tả của nó gắn vào vùng tương ứng trên cửa sổ.
+    fn tool(&self, id: i32) -> TTTOOLINFOW {
+        let item = self.item(id);
+        let off = unsafe { GetWindowLongW(item, GWL_STYLE) } as u32 & WS_DISABLED != 0;
+        TTTOOLINFOW {
+            cbSize: size_of::<TTTOOLINFOW>() as u32,
+            uFlags: TTF_SUBCLASS | if off { 0 } else { TTF_IDISHWND },
+            hwnd: self.hwnd(),
+            uId: if off { id as usize } else { item as usize },
+            ..unsafe { std::mem::zeroed() }
+        }
+    }
+
+    pub fn place_tips(&self) {
+        let h = self.tips.get();
+        if h.is_null() {
+            return;
+        }
+        send(h, TTM_SETMAXTIPWIDTH, 0, self.scale(400) as LPARAM);
+        for c in self.ctls.iter().filter(|c| c.style & WS_DISABLED != 0) {
+            let mut tool = self.tool(c.id);
+            if unsafe { GetWindowLongW(self.item(c.id), GWL_STYLE) } as u32 & WS_VISIBLE != 0 {
+                let [x, y, w, h] = c.rect.map(|v| self.scale(v));
+                tool.rect = RECT { left: x, top: y, right: x + w, bottom: y + h };
+            }
+            send(h, TTM_NEWTOOLRECTW, 0, &raw const tool as LPARAM);
+        }
+    }
+
+    fn theme_tips(&self) {
+        unsafe { SetWindowTheme(self.tips.get(), if dark() { w!("DarkMode_Explorer") } else { null() }, null()) };
+    }
+
     fn apply_theme(&self) {
         let d: BOOL = dark() as BOOL;
         unsafe {
@@ -318,6 +396,7 @@ impl Win {
         if let Some(f) = self.on_layout {
             f(self);
         }
+        self.place_tips();
     }
 
     fn set_icons(&self) {
@@ -447,6 +526,7 @@ impl Win {
                 if is_color_change(lp) {
                     load_theme();
                     self.apply_theme();
+                    self.theme_tips();
                 }
                 Some(0)
             }
@@ -486,6 +566,7 @@ impl Win {
                 }
                 self.hwnd.set(null_mut());
                 self.focus.set(null_mut());
+                self.tips.set(null_mut());
                 None
             }
             _ => None,

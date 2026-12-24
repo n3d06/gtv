@@ -89,6 +89,8 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - Trong `settings.rs`, số của control cho biết tab: 100 là Cơ bản, 200 là Phím tắt, 300 là Hệ thống. Mục chưa làm thì khai báo bằng `off(...)` để mờ đi.
 - Bảng điều khiển đổi mục nào lưu ngay mục đó. Riêng bảng gõ tắt chỉ ghi khi bấm Lưu, và khóa cửa sổ chủ để việc hỏi lưu không bị bỏ qua.
 - Theme của Windows luôn vẽ chữ ô chọn màu đen, nên nền tối phải tự vẽ chữ.
+- Mô tả khi rê chuột khai báo trong `TIPS` (`settings.rs`, `list_editor.rs`). Thêm mục mới thì thêm mô tả; mục chưa làm thì ghi "(chưa hỗ trợ)".
+- Tooltip cũng gửi `NM_CUSTOMDRAW` về cửa sổ, nên phải so `hwndFrom` trước khi tự vẽ ô.
 - Sửa giao diện thì xem cả nền sáng lẫn nền tối.
 
 ## Quyền admin
@@ -106,6 +108,6 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 
 - Chú thích trong code càng ít càng tốt. Chỉ viết một dòng ngắn khi thiếu nó thì người sửa dễ làm hỏng. Giải thích dài thì viết vào file này.
 - Không để hàm xem trước, mã thử hay log tạm trong `src`.
-- Nhãn trên giao diện và lời commit viết tiếng Việt.
+- Nhãn trên giao diện và lời commit viết tiếng Việt. Nhãn trong menu khay không kết thúc bằng "...".
 - Không ghi phím bấm ra file hay gửi đi. `--log` chỉ in ra console khi người dùng tự bật.
 - Sửa luật đặt dấu thì thêm ca vào `src/input/telex/tests.rs`.
