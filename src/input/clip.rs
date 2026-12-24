@@ -1,11 +1,15 @@
 //! Gửi chữ qua clipboard: mượn clipboard, dán, rồi trả lại nội dung cũ của người dùng.
 
+use std::ptr::null_mut;
 use std::thread::sleep;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_NULL,
+};
 use windows_sys::core::w;
 
 use crate::input::engine;
@@ -24,6 +28,8 @@ pub type Formats = Vec<(u32, Vec<u8>)>;
 #[derive(Default)]
 pub struct Clip {
     saved: Option<(Formats, u32)>,
+    /// Số thứ tự của nội dung không mượn được: chưa đổi thì khỏi thử lại ở từng phím.
+    refused: Option<u32>,
 }
 
 struct Open;
@@ -43,6 +49,17 @@ impl Open {
 impl Drop for Open {
     fn drop(&mut self) {
         unsafe { CloseClipboard() };
+    }
+}
+
+/// EmptyClipboard chờ app đã sao chép tới 5 giây nếu app đó đang treo.
+fn owner_responds() -> bool {
+    unsafe {
+        let owner = GetClipboardOwner();
+        let mut result = 0;
+        owner.is_null()
+            || GetWindowThreadProcessId(owner, null_mut()) == 0
+            || SendMessageTimeoutW(owner, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 50, &mut result) != 0
     }
 }
 
@@ -109,10 +126,7 @@ fn put(format: u32, data: &[u8]) -> bool {
 
 /// Ghi đè clipboard, dặn lịch sử clipboard (Win+V) và trình theo dõi bỏ qua.
 fn write_all(_: &Open, all: &[(u32, Vec<u8>)]) -> bool {
-    let t = std::time::Instant::now();
-    let owner = unsafe { GetClipboardOwner() };
     unsafe { EmptyClipboard() };
-    if t.elapsed().as_millis() > 20 { crate::log::log!("DO empty {:?} chu {owner:?} {}", t.elapsed(), if owner.is_null() { String::new() } else { crate::sys::class_of(owner) }); }
     let ok = all.iter().fold(true, |ok, (f, d)| put(*f, d) && ok);
     if !all.is_empty() {
         for name in [w!("CanIncludeInClipboardHistory"), w!("ExcludeClipboardContentFromMonitorProcessing")] {
@@ -128,21 +142,28 @@ impl Clip {
     }
 
     pub fn set(&mut self, text: &str) -> bool {
-        let t0 = std::time::Instant::now();
-        let Some(open) = Open::new() else { crate::log::log!("DO mo hong {:?}", t0.elapsed()); return false };
-        let t1 = t0.elapsed();
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        if self.refused == Some(seq) {
+            return false;
+        }
+        let ok = self.replace(text);
+        self.refused = (!ok).then_some(seq);
+        ok
+    }
+
+    fn replace(&mut self, text: &str) -> bool {
+        let Some(open) = Open::new() else { return false };
         // Người dùng vừa sao chép thứ khác thì giữ thứ mới đó, không phải thứ cũ.
         let old = match self.saved.take() {
             Some((old, seq)) if seq == unsafe { GetClipboardSequenceNumber() } => old,
+            _ if !owner_responds() => return false,
             _ => match read_all(&open) {
                 Some(all) => all,
-                None => { crate::log::log!("DO doc tu choi {:?}", t0.elapsed()); return false },
+                None => return false,
             },
         };
         let data = wide(text).iter().flat_map(|u| u.to_le_bytes()).collect();
-        let t2 = t0.elapsed();
         let ok = write_all(&open, &[(CF_UNICODETEXT, data)]);
-        crate::log::log!("DO mo {t1:?} doc {:?} ghi {:?} ok {ok}", t2 - t1, t0.elapsed() - t2);
         if !ok {
             write_all(&open, &old);
             return false;
