@@ -15,11 +15,11 @@ jobs:
         shell: pwsh
         run: |
           Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-          foreach ($kind in 'file','chu','file','anh') {
+          foreach ($kind in 'chu','chu') {
             if ($kind -eq 'chu') { Set-Clipboard 'chữ của tôi' }
             if ($kind -eq 'anh') { [Windows.Forms.Clipboard]::SetImage((New-Object Drawing.Bitmap 60,40)) }
             if ($kind -eq 'file') { $l = New-Object Collections.Specialized.StringCollection; [void]$l.Add("$PWD\Cargo.toml"); [Windows.Forms.Clipboard]::SetFileDropList($l) }
             $p = Start-Process target\release\gotiengviet.exe --selftest -PassThru -Wait -RedirectStandardOutput out.txt
             "KQ $kind ma $($p.ExitCode)"
-            $n=0; Get-Content out.txt -Encoding utf8 | Select-String 'DO|clipboard,|ĐẠT|mất' | % { $n++; if ($n -lt 60) { "KQ $_" } }
+            $n=0; Get-Content out.txt -Encoding utf8 | Select-String -CaseSensitive 'DO |clipboard,|ĐẠT|mất' | % { $n++; if ($n -lt 90) { "KQ $_" } }
           }
