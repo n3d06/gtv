@@ -20,7 +20,7 @@ use crate::input::hook;
 use crate::sys::update::{self, State};
 use crate::sys::{autostart, process, wide};
 use crate::ui::window::{self, Class, Ctl, Win, ctl, pal};
-use crate::ui::{list_editor, tray};
+use crate::ui::{list_editor, macro_editor, tray};
 
 const ID_CLOSE: i32 = IDOK;
 const ID_EXIT: i32 = 10;
@@ -521,8 +521,8 @@ fn on_command(id: i32) {
         ID_EXIT => return tray::quit(),
         ID_HOME => return update::open_home(),
         ID_ADMIN => return tray::switch_admin(),
-        ID_EXCLUDES => return list_editor::show(list_editor::Kind::Exclude, WIN.hwnd()),
-        ID_MACROS => return list_editor::show(list_editor::Kind::Macro, WIN.hwnd()),
+        ID_EXCLUDES => return list_editor::show(WIN.hwnd()),
+        ID_MACROS => return macro_editor::show(WIN.hwnd()),
         ID_UPDATE if update::state() == State::Newer => return update::open_page(),
         ID_UPDATE => return tray::check_update(),
         ID_TAB..=23 => return show_tab((id - ID_TAB) as usize),
@@ -594,5 +594,5 @@ pub fn show() {
 }
 
 pub fn dialog_message(msg: &MSG) -> bool {
-    list_editor::dialog_message(msg) || WIN.dialog_message(msg)
+    list_editor::dialog_message(msg) || macro_editor::dialog_message(msg) || WIN.dialog_message(msg)
 }

@@ -24,9 +24,8 @@ use crate::input::hook;
 use crate::sys::registry::{self, APP_KEY};
 use crate::sys::update::{self, State, WM_GTV_UPDATE};
 use crate::sys::{autostart, process, wide, windows_dir};
-use crate::ui::list_editor::{self, Kind};
-use crate::ui::settings;
 use crate::ui::window::{self, Slot};
+use crate::ui::{list_editor, macro_editor, settings};
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_GTV_SHOW: u32 = WM_APP + 5;
@@ -341,11 +340,11 @@ pub fn reload_files() {
     let ex = exclude::reload_if_changed();
     let mac = macros::reload_if_changed();
     if ex {
-        list_editor::reload(Kind::Exclude);
+        list_editor::reload();
         check_foreground();
     }
     if mac {
-        list_editor::reload(Kind::Macro);
+        macro_editor::reload();
     }
     if ex || mac {
         settings::refresh();
@@ -523,7 +522,7 @@ fn show_menu() {
 fn on_menu(cmd: usize) {
     let flip = |bit| set_options(SETTINGS.options() ^ bit);
     match cmd {
-        ID_MACROS => return list_editor::show(Kind::Macro, settings::hwnd()),
+        ID_MACROS => return macro_editor::show(settings::hwnd()),
         ID_SETTINGS => return settings::show(),
         ID_ABOUT => return about(),
         ID_RESTART => return relaunch(settings::is_open(), autostart::relaunch_same),
@@ -558,7 +557,7 @@ fn on_func_key(n: usize) {
     match n {
         1 | 2 if SETTINGS.enabled() != (n == 1) => SETTINGS.toggle(),
         5 => settings::show(),
-        8 => list_editor::show(Kind::Macro, settings::hwnd()),
+        8 => macro_editor::show(settings::hwnd()),
         9 | 11 => {
             set_options(SETTINGS.options() ^ if n == 9 { OPT_MACRO } else { OPT_NO_EXCLUDE });
             settings::refresh();

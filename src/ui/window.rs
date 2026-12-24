@@ -118,6 +118,12 @@ pub fn set_text(h: HWND, s: &str) {
     unsafe { SetWindowTextW(h, wide(s).as_ptr()) };
 }
 
+pub const SAVE_FAILED: &str = "Không lưu được file danh sách. File có thể đang được chương trình khác mở.";
+
+pub fn warn(owner: HWND, text: &str) {
+    unsafe { MessageBoxW(owner, wide(text).as_ptr(), w!("gotiengviet"), MB_OK | MB_ICONWARNING) };
+}
+
 pub fn list_header(lv: HWND) -> HWND {
     send(lv, LVM_GETHEADER, 0, 0) as HWND
 }
@@ -193,6 +199,10 @@ extern "system" fn theme_child(h: HWND, _: LPARAM) -> BOOL {
     match class_of(h).to_ascii_lowercase().as_str() {
         "button" => {
             theme(if d { w!("DarkMode_Explorer") } else { w!("Explorer") });
+        }
+        // Theme của ô nhập không có thanh cuộn tối.
+        "edit" if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_VSCROLL != 0 => {
+            theme(if d { w!("DarkMode_Explorer") } else { null() });
         }
         "edit" | "combobox" => {
             theme(if d { w!("DarkMode_CFD") } else { null() });

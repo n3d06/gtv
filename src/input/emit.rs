@@ -8,7 +8,7 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VK_BACK, VK_INSERT, VK_LEFT, VK_LSHIFT, VK_SHIFT,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VK_BACK, VK_INSERT, VK_LEFT, VK_LSHIFT, VK_RETURN, VK_SHIFT,
 };
 
 use crate::input::clip::Clip;
@@ -92,15 +92,15 @@ fn tap(ins: &mut Vec<INPUT>, vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) {
 
 /// Dán bằng Shift+Insert: cửa sổ dòng lệnh cũng hiểu. Đang giữ sẵn Shift (gõ hoa) thì chỉ cần Insert.
 fn paste(ins: &mut Vec<INPUT>) {
-    with_shift(ins, VK_INSERT, 0x52);
+    with_shift(ins, VK_INSERT, 0x52, KEYEVENTF_EXTENDEDKEY);
 }
 
-fn with_shift(ins: &mut Vec<INPUT>, vk: u16, scan: u16) {
+fn with_shift(ins: &mut Vec<INPUT>, vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) {
     let held = unsafe { GetAsyncKeyState(VK_SHIFT as i32) } < 0;
     if !held {
         ins.push(input(VK_LSHIFT, 0x2A, 0));
     }
-    tap(ins, vk, scan, KEYEVENTF_EXTENDEDKEY);
+    tap(ins, vk, scan, flags);
     if !held {
         ins.push(input(VK_LSHIFT, 0x2A, KEYEVENTF_KEYUP));
     }
@@ -111,18 +111,23 @@ fn send(r: &Req, clip: &mut Clip) {
     match r.fix {
         Fix::None => {}
         Fix::Pad => tap(&mut ins, 0, PAD, KEYEVENTF_UNICODE),
-        Fix::Select => with_shift(&mut ins, VK_LEFT, 0x4B),
+        Fix::Select => with_shift(&mut ins, VK_LEFT, 0x4B, KEYEVENTF_EXTENDEDKEY),
     }
     for _ in 0..r.backspaces + (r.fix == Fix::Pad) as usize {
         tap(&mut ins, VK_BACK, 0x0E, 0);
     }
     // Không mượn được clipboard thì gửi như thường.
-    let pasted = SETTINGS.options() & OPT_CLIPBOARD != 0 && !r.text.is_empty() && clip.set(&r.text);
+    let pasted =
+        SETTINGS.options() & OPT_CLIPBOARD != 0 && !r.text.is_empty() && clip.set(&r.text.replace('\n', "\r\n"));
     if pasted {
         paste(&mut ins);
     } else {
         for u in r.text.encode_utf16() {
-            tap(&mut ins, 0, u, KEYEVENTF_UNICODE);
+            if u == b'\n' as u16 {
+                with_shift(&mut ins, VK_RETURN, 0x1C, 0); // Enter không thì app chat gửi tin đi
+            } else {
+                tap(&mut ins, 0, u, KEYEVENTF_UNICODE);
+            }
         }
     }
     if let Some(k) = r.key {

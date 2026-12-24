@@ -1,3 +1,5 @@
+//! Danh sách app loại trừ.
+
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::SystemServices::SS_LEFT;
@@ -7,16 +9,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::{BOOL, w};
 
 use crate::data::exclude;
-use crate::data::macros::{self, Macro};
 use crate::sys::{process, wide};
 use crate::ui::window::{self, Class, Ctl, Win, ctl, send};
-use crate::ui::{settings, tray};
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum Kind {
-    Exclude,
-    Macro,
-}
+use crate::ui::{list_view, settings, tray};
 
 const ID_ADD: i32 = IDOK;
 const ID_CLOSE: i32 = IDCANCEL;
@@ -30,7 +25,7 @@ const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
 const ADD: u32 = BS_DEFPUSHBUTTON as u32 | GROUP;
 const LIST: u32 = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | WS_BORDER | GROUP;
 
-static EXCLUDE_CTLS: [Ctl; 6] = [
+static CTLS: [Ctl; 6] = [
     ctl(Class::Static, "Chọn app đang mở hoặc gõ tên file exe:", SS_LEFT, ID_LABEL, [12, 12, 356, 20]),
     ctl(
         Class::Combo,
@@ -45,200 +40,80 @@ static EXCLUDE_CTLS: [Ctl; 6] = [
     ctl(Class::Button, "Đóng", PUSH, ID_CLOSE, [280, 320, 88, 30]),
 ];
 
-static MACRO_CTLS: [Ctl; 6] = [
-    ctl(Class::Static, "Gõ chữ tắt - nội dung, ví dụ: vn - Việt Nam", SS_LEFT, ID_LABEL, [12, 12, 436, 20]),
-    ctl(Class::Edit, "", ES_AUTOHSCROLL as u32 | WS_BORDER | GROUP, ID_ENTRY, [12, 34, 340, 26]),
-    ctl(Class::Button, "Thêm", ADD, ID_ADD, [360, 33, 88, 28]),
-    ctl(Class::List, "", LIST, ID_LIST, [12, 72, 436, 280]),
-    ctl(Class::Button, "Xóa", PUSH, ID_DELETE, [12, 364, 88, 30]),
-    ctl(Class::Button, "Đóng", PUSH, ID_CLOSE, [360, 364, 88, 30]),
-];
+static WIN: Win = Win::new(&CTLS, (380, 362), Some(size_column));
 
-static EXCLUDE_WIN: Win = Win::new(&EXCLUDE_CTLS, (380, 362), Some(size_column));
-static MACRO_WIN: Win = Win::new(&MACRO_CTLS, (460, 406), Some(size_column));
+fn list() -> HWND {
+    WIN.item(ID_LIST)
+}
 
-fn win(kind: Kind) -> &'static Win {
-    match kind {
-        Kind::Exclude => &EXCLUDE_WIN,
-        Kind::Macro => &MACRO_WIN,
+fn entry() -> HWND {
+    WIN.item(ID_ENTRY)
+}
+
+fn size_column(w: &Win) {
+    list_view::fill_last_column(w.item(ID_LIST), 0);
+}
+
+fn rows() -> Vec<String> {
+    (0..list_view::count(list())).map(|i| list_view::text(list(), i)).collect()
+}
+
+fn find_row(name: &str) -> Option<usize> {
+    let name = name.to_lowercase();
+    rows().iter().position(|r| r.to_lowercase() == name)
+}
+
+fn load_rows() {
+    list_view::clear(list());
+    for name in exclude::names() {
+        list_view::add(list(), &name);
     }
 }
 
-fn list(kind: Kind) -> HWND {
-    win(kind).item(ID_LIST)
-}
-
-fn entry(kind: Kind) -> HWND {
-    win(kind).item(ID_ENTRY)
-}
-
-fn size_column(u: &Win) {
-    send(u.item(ID_LIST), LVM_SETCOLUMNWIDTH, 0, LVSCW_AUTOSIZE_USEHEADER as LPARAM);
-}
-
-fn row_count(lv: HWND) -> usize {
-    send(lv, LVM_GETITEMCOUNT, 0, 0) as usize
-}
-
-fn lv_item(text: &mut [u16]) -> LVITEMW {
-    LVITEMW {
-        mask: LVIF_TEXT,
-        pszText: text.as_mut_ptr(),
-        cchTextMax: text.len() as i32,
-        ..unsafe { std::mem::zeroed() }
-    }
-}
-
-fn add_row(lv: HWND, text: &str) -> usize {
-    let mut t = wide(text);
-    let it = LVITEMW { iItem: row_count(lv) as i32, ..lv_item(&mut t) };
-    send(lv, LVM_INSERTITEMW, 0, &raw const it as LPARAM) as usize
-}
-
-fn set_row(lv: HWND, i: usize, text: &str) {
-    let mut t = wide(text);
-    let it = lv_item(&mut t);
-    send(lv, LVM_SETITEMTEXTW, i, &raw const it as LPARAM);
-}
-
-fn row(lv: HWND, i: usize) -> String {
-    let mut buf = vec![0u16; 2048];
-    loop {
-        let it = lv_item(&mut buf);
-        let n = send(lv, LVM_GETITEMTEXTW, i, &raw const it as LPARAM) as usize;
-        if n + 1 < buf.len() {
-            return String::from_utf16_lossy(&buf[..n]);
-        }
-        buf.resize(buf.len() * 2, 0); // đầy bộ đệm thì có thể bị cắt
-    }
-}
-
-fn rows(lv: HWND) -> Vec<String> {
-    (0..row_count(lv)).map(|i| row(lv, i)).collect()
-}
-
-fn is_selected(lv: HWND, i: usize) -> bool {
-    send(lv, LVM_GETITEMSTATE, i, LVIS_SELECTED as LPARAM) as u32 & LVIS_SELECTED != 0
-}
-
-fn set_state(lv: HWND, i: usize, state: u32, mask: u32) {
-    let it = LVITEMW { state, stateMask: mask, ..unsafe { std::mem::zeroed() } };
-    send(lv, LVM_SETITEMSTATE, i, &raw const it as LPARAM);
-}
-
-fn select_row(lv: HWND, i: usize) {
-    let both = LVIS_SELECTED | LVIS_FOCUSED;
-    set_state(lv, usize::MAX, 0, LVIS_SELECTED);
-    set_state(lv, i, both, both);
-    send(lv, LVM_ENSUREVISIBLE, i, 0);
-}
-
-fn key_of(kind: Kind, row: &str) -> Option<String> {
-    match kind {
-        Kind::Macro => macros::parse_line(row).map(|m| m.key),
-        Kind::Exclude => Some(row.to_owned()),
-    }
-}
-
-fn find_row(kind: Kind, key: &str) -> Option<usize> {
-    let key = key.to_lowercase();
-    rows(list(kind)).iter().position(|r| key_of(kind, r).is_some_and(|k| k.to_lowercase() == key))
-}
-
-fn load_rows(kind: Kind) {
-    let lv = list(kind);
-    send(lv, LVM_DELETEALLITEMS, 0, 0);
-    let lines = match kind {
-        Kind::Macro => macros::list().iter().map(Macro::line).collect(),
-        Kind::Exclude => exclude::names(),
-    };
-    for l in lines {
-        add_row(lv, &l);
-    }
-}
-
-fn save(kind: Kind) -> bool {
-    let rows = rows(list(kind));
-    let ok = match kind {
-        Kind::Macro => macros::save(&rows.iter().filter_map(|r| macros::parse_line(r)).collect::<Vec<_>>()),
-        Kind::Exclude => exclude::save(&rows),
-    };
+fn save() -> bool {
+    let ok = exclude::save(&rows());
     if !ok {
-        load_rows(kind);
-        let text = wide("Không lưu được file danh sách. File có thể đang được chương trình khác mở.");
-        unsafe { MessageBoxW(win(kind).hwnd(), text.as_ptr(), w!("gotiengviet"), MB_OK | MB_ICONWARNING) };
+        load_rows();
+        window::warn(WIN.hwnd(), window::SAVE_FAILED);
     }
-    size_column(win(kind));
+    size_column(&WIN);
     settings::refresh();
     ok
-}
-
-fn read_entry(kind: Kind) -> Option<(String, String)> {
-    let text = window::text_of(entry(kind));
-    let text = text.trim_matches([' ', '\t']);
-    match kind {
-        Kind::Macro => {
-            let m = macros::parse_line(text)?;
-            Some((m.line(), m.key))
-        }
-        Kind::Exclude => {
-            let name = exclude::normalize(text)?;
-            Some((name.clone(), name))
-        }
-    }
 }
 
 fn beep() {
     unsafe { MessageBeep(MB_ICONWARNING) };
 }
 
-fn add(kind: Kind) {
-    let lv = list(kind);
-    let Some((row, key)) = read_entry(kind) else {
+fn add() {
+    let Some(name) = exclude::normalize(&window::text_of(entry())) else {
         beep();
-        unsafe { SetFocus(entry(kind)) };
+        unsafe { SetFocus(entry()) };
         return;
     };
-    let i = match find_row(kind, &key) {
+    let i = match find_row(&name) {
         Some(i) => {
-            set_row(lv, i, &row);
+            list_view::set(list(), i, 0, &name);
             i
         }
-        None => add_row(lv, &row),
+        None => list_view::add(list(), &name),
     };
-    if save(kind) {
-        select_row(lv, i);
-        window::set_text(entry(kind), "");
+    if save() {
+        list_view::select(list(), i);
+        window::set_text(entry(), "");
     }
-    unsafe { SetFocus(entry(kind)) };
+    unsafe { SetFocus(entry()) };
 }
 
-fn delete_selected(kind: Kind) {
-    let lv = list(kind);
-    let selected: Vec<usize> = (0..row_count(lv)).rev().filter(|&i| is_selected(lv, i)).collect();
+fn delete_selected() {
+    let selected = list_view::selected(list());
     if selected.is_empty() {
         return beep();
     }
     for i in selected {
-        send(lv, LVM_DELETEITEM, i, 0);
+        send(list(), LVM_DELETEITEM, i, 0);
     }
-    save(kind);
-}
-
-fn update_add_label(kind: Kind) {
-    let exists = read_entry(kind).is_some_and(|(_, key)| find_row(kind, &key).is_some());
-    win(kind).set_item_text(ID_ADD, if exists { "Lưu" } else { "Thêm" });
-}
-
-fn edit_selected(kind: Kind) {
-    let lv = list(kind);
-    if send(lv, LVM_GETSELECTEDCOUNT, 0, 0) != 1 {
-        return;
-    }
-    let i = send(lv, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as LPARAM);
-    if i >= 0 {
-        window::set_text(entry(kind), &row(lv, i as usize));
-    }
+    save();
 }
 
 extern "system" fn add_running_app(w: HWND, _: LPARAM) -> BOOL {
@@ -249,79 +124,48 @@ extern "system" fn add_running_app(w: HWND, _: LPARAM) -> BOOL {
             && GetWindowTextLengthW(w) > 0
     };
     if let Some(exe) = visible.then(|| process::exe_of_window(w)).flatten() {
-        let box_ = entry(Kind::Exclude);
         let name = wide(&exe);
-        let known = send(box_, CB_FINDSTRINGEXACT, usize::MAX, name.as_ptr() as LPARAM) != CB_ERR as LRESULT;
-        if !known && find_row(Kind::Exclude, &exe).is_none() {
-            send(box_, CB_ADDSTRING, 0, name.as_ptr() as LPARAM);
+        let known = send(entry(), CB_FINDSTRINGEXACT, usize::MAX, name.as_ptr() as LPARAM) != CB_ERR as LRESULT;
+        if !known && find_row(&exe).is_none() {
+            send(entry(), CB_ADDSTRING, 0, name.as_ptr() as LPARAM);
         }
     }
     1
 }
 
-fn fill(kind: Kind) {
-    let lv = list(kind);
-    send(lv, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as LPARAM);
-    // Không cho kéo đổi độ rộng cột: kéo hẹp thì phần trống trông như thêm một cột.
-    let hdr = window::list_header(lv);
-    unsafe { SetWindowLongW(hdr, GWL_STYLE, GetWindowLongW(hdr, GWL_STYLE) | HDS_NOSIZING as i32) };
-    let mut title = wide(if kind == Kind::Macro { "Chữ tắt - nội dung" } else { "Tên file exe" });
-    let col = LVCOLUMNW { mask: LVCF_TEXT, pszText: title.as_mut_ptr(), ..unsafe { std::mem::zeroed() } };
-    send(lv, LVM_INSERTCOLUMNW, 0, &raw const col as LPARAM);
-    load_rows(kind);
-    match kind {
-        Kind::Macro => {
-            send(entry(kind), EM_LIMITTEXT, 1024, 0);
-        }
-        Kind::Exclude => {
-            send(entry(kind), CB_LIMITTEXT, 260, 0);
-            unsafe { EnumWindows(Some(add_running_app), 0) };
-        }
-    }
-    size_column(win(kind));
-}
-
 /// File bị sửa ngoài app: nạp lại để lần lưu sau không ghi đè phần đã sửa.
-pub fn reload(kind: Kind) {
-    if win(kind).is_open() {
-        load_rows(kind);
-        size_column(win(kind));
-        if kind == Kind::Macro {
-            update_add_label(kind);
-        }
+pub fn reload() {
+    if WIN.is_open() {
+        load_rows();
+        size_column(&WIN);
     }
 }
 
-fn proc(kind: Kind, w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // Quay lại từ trình sửa file thì nạp lại ngay, không chờ nhịp 3 giây.
     if msg == WM_ACTIVATE && wp & 0xFFFF != WA_INACTIVE as usize {
         tray::reload_files();
     }
-    if let Some(r) = win(kind).handle(msg, wp, lp) {
+    if let Some(r) = WIN.handle(msg, wp, lp) {
         return r;
     }
     match msg {
         WM_COMMAND => {
             match (wp & 0xFFFF) as i32 {
-                ID_ADD => add(kind),
-                ID_DELETE => delete_selected(kind),
-                ID_CLOSE => win(kind).close(),
-                ID_ENTRY if kind == Kind::Macro && (wp >> 16) as u32 == EN_CHANGE => update_add_label(kind),
+                ID_ADD => add(),
+                ID_DELETE => delete_selected(),
+                ID_CLOSE => WIN.close(),
                 _ => {}
             }
             0
         }
         WM_NOTIFY => {
             let n = unsafe { &*(lp as *const NMHDR) };
-            if n.idFrom == ID_LIST as usize {
-                if n.code == LVN_KEYDOWN && unsafe { (*(lp as *const NMLVKEYDOWN)).wVKey } == VK_DELETE {
-                    delete_selected(kind);
-                } else if n.code == LVN_ITEMCHANGED
-                    && kind == Kind::Macro
-                    && unsafe { (*(lp as *const NMLISTVIEW)).uNewState } & LVIS_SELECTED != 0
-                {
-                    edit_selected(kind);
-                }
+            if n.idFrom == ID_LIST as usize
+                && n.code == LVN_KEYDOWN
+                && unsafe { (*(lp as *const NMLVKEYDOWN)).wVKey } == VK_DELETE
+            {
+                delete_selected();
             }
             0
         }
@@ -329,27 +173,21 @@ fn proc(kind: Kind, w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
 }
 
-extern "system" fn exclude_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    proc(Kind::Exclude, w, msg, wp, lp)
-}
-
-extern "system" fn macro_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    proc(Kind::Macro, w, msg, wp, lp)
-}
-
-pub fn show(kind: Kind, owner: HWND) {
-    let created = match kind {
-        Kind::Macro => MACRO_WIN.create(w!("GotiengvietMacros"), Some(macro_proc), "Danh sách gõ tắt", owner),
-        Kind::Exclude => {
-            EXCLUDE_WIN.create(w!("GotiengvietExclude"), Some(exclude_proc), "Danh sách app loại trừ", owner)
-        }
-    };
-    if created {
-        fill(kind);
-        win(kind).show(ID_ENTRY);
+pub fn show(owner: HWND) {
+    if !WIN.create(w!("GotiengvietExclude"), Some(proc), "Danh sách app loại trừ", owner) {
+        return;
     }
+    list_view::init(list(), &["Tên file exe"]);
+    // Không cho kéo đổi độ rộng cột: kéo hẹp thì phần trống trông như thêm một cột.
+    let hdr = window::list_header(list());
+    unsafe { SetWindowLongW(hdr, GWL_STYLE, GetWindowLongW(hdr, GWL_STYLE) | HDS_NOSIZING as i32) };
+    load_rows();
+    send(entry(), CB_LIMITTEXT, 260, 0);
+    unsafe { EnumWindows(Some(add_running_app), 0) };
+    size_column(&WIN);
+    WIN.show(ID_ENTRY);
 }
 
 pub fn dialog_message(msg: &MSG) -> bool {
-    EXCLUDE_WIN.dialog_message(msg) || MACRO_WIN.dialog_message(msg)
+    WIN.dialog_message(msg)
 }
