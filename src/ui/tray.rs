@@ -2,7 +2,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
 use windows_sys::Win32::System::Diagnostics::Debug::Beep;
@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::{PCSTR, PCWSTR, w};
 
-use crate::data::{exclude, macros};
+use crate::data::{exclude, macros, typed_games};
 use crate::input::engine::{
     self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_GAMES, OPT_MACRO, OPT_NO_EXCLUDE, OPT_NO_SPELL,
     OPT_SHOW_PANEL, RESTORE_DEFAULT, SETTINGS, WM_GTV_FUNC, WM_GTV_STATE,
@@ -26,7 +26,7 @@ use crate::sys::registry::{self, APP_KEY};
 use crate::sys::update::{self, State, WM_GTV_UPDATE};
 use crate::sys::{autostart, file_name, games, process, title_of, wide, windows_dir};
 use crate::ui::window::{self, Slot};
-use crate::ui::{list_editor, macro_editor, settings};
+use crate::ui::{game_list, list_editor, macro_editor, settings};
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_GTV_SHOW: u32 = WM_APP + 5;
@@ -94,6 +94,31 @@ fn make_dib(dc: HDC, w: i32, bits: &mut *mut u32) -> HBITMAP {
     unsafe { CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (bits as *mut *mut u32).cast(), null_mut(), 0) }
 }
 
+fn outline(dc: HDC) -> Vec<POINT> {
+    unsafe {
+        let n = GetPath(dc, null_mut(), null_mut(), 0).max(0);
+        let mut points = vec![POINT { x: 0, y: 0 }; n as usize];
+        let mut kinds = vec![0u8; n as usize];
+        GetPath(dc, points.as_mut_ptr(), kinds.as_mut_ptr(), n);
+        points
+    }
+}
+
+/// Phóng chữ cao 14/16 icon và đặt nét vào đúng điểm ảnh cho khỏi nhòe.
+fn fit_to_pixels(points: &mut [POINT], sz: i32, line: i32) {
+    let range =
+        |v: fn(&POINT) -> i32| (points.iter().map(v).min().unwrap_or(0), points.iter().map(v).max().unwrap_or(0));
+    let ((x0, x1), (y0, y1)) = (range(|p| p.x), range(|p| p.y));
+    let from = (y1 - y0).max(1);
+    let to = sz * 7 / 8 - line;
+    let left = (sz - line) * from - (x1 - x0) * to;
+    let snap = |n: i32, d: i32| (2 * n + d).div_euclid(2 * d) * SS + line * SS / 2;
+    for p in points {
+        p.x = snap(left + 2 * (p.x - x0) * to, 2 * from);
+        p.y = snap((p.y - y0) * to + sz / 16 * from, from);
+    }
+}
+
 fn make_icon(letter: char, rgb: u32) -> HICON {
     unsafe {
         let sz = GetSystemMetrics(SM_CXSMICON).min(64);
@@ -110,9 +135,8 @@ fn make_icon(letter: char, rgb: u32) -> HICON {
         let mut icon = null_mut();
         if !bigbmp.is_null() && !color.is_null() && !mask.is_null() {
             let old = SelectObject(dc, bigbmp);
-            let mut r = RECT { left: 0, top: 0, right: big, bottom: big };
             let font = CreateFontW(
-                -big,
+                -big * 4,
                 0,
                 0,
                 0,
@@ -125,17 +149,21 @@ fn make_icon(letter: char, rgb: u32) -> HICON {
                 0,
                 ANTIALIASED_QUALITY as u32,
                 0,
-                w!("Segoe UI"),
+                w!("Tahoma"),
             );
-            let pen = CreatePen(PS_SOLID, (SS * sz / 16).max(1), 0xFFFFFF);
+            let line = (sz / 16).max(1);
+            let pen = CreatePen(PS_SOLID, line * SS, 0xFFFFFF);
             let oldf = SelectObject(dc, font);
             let oldp = SelectObject(dc, pen);
             SetBkMode(dc, TRANSPARENT as i32);
             BeginPath(dc);
-            let mut ch = [letter as u16];
-            DrawTextW(dc, ch.as_mut_ptr(), 1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            TextOutW(dc, 0, 0, &(letter as u16), 1);
             EndPath(dc);
-            StrokePath(dc);
+            let mut points = outline(dc);
+            fit_to_pixels(&mut points, sz, line);
+            let oldb = SelectObject(dc, GetStockObject(NULL_BRUSH));
+            Polygon(dc, points.as_ptr(), points.len() as i32);
+            SelectObject(dc, oldb);
             GdiFlush();
             SelectObject(dc, oldp);
             SelectObject(dc, oldf);
@@ -318,7 +346,18 @@ pub fn show_running() -> bool {
         && shown == 1
 }
 
-pub fn check_update() {
+pub fn on_update() {
+    match update::state() {
+        State::Newer if update::can_install() => {
+            update::install(wnd());
+            settings::refresh();
+        }
+        State::Newer | State::Failed => update::open_page(),
+        _ => check_update(),
+    }
+}
+
+fn check_update() {
     AUTO_CHECK.store(false, Relaxed);
     update::check(wnd());
     settings::refresh();
@@ -357,7 +396,8 @@ fn foreground_excluded() -> bool {
         unsafe { GetWindowThreadProcessId(w, &mut pid) };
     }
     watch_titles(pid);
-    exclude::matches(exe, &title_of(w)) || opts & OPT_GAMES != 0 && !path.is_empty() && games::has(&path)
+    exclude::matches(exe, &title_of(w))
+        || opts & OPT_GAMES != 0 && !path.is_empty() && !typed_games::has(exe) && games::has(&path)
 }
 
 fn set_excluded(ex: bool) {
@@ -384,6 +424,10 @@ pub fn reload_files() {
     let mac = macros::reload_if_changed();
     if ex {
         list_editor::reload();
+        check_foreground();
+    }
+    if typed_games::reload_if_changed() {
+        game_list::reload();
         check_foreground();
     }
     if mac {
@@ -414,7 +458,10 @@ fn notify_update() {
     n.uFlags = NIF_INFO;
     n.dwInfoFlags = NIIF_INFO;
     copy_str(&mut n.szInfoTitle, "gotiengviet");
-    copy_str(&mut n.szInfo, &format!("Có bản mới {latest}. Bấm để tải."));
+    copy_str(
+        &mut n.szInfo,
+        &format!("Có bản mới {latest}. Bấm để {}.", if update::can_install() { "cập nhật" } else { "tải" }),
+    );
     *notified = latest;
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &n) };
 }
@@ -513,10 +560,10 @@ static MENU: [Item; 20] = [
         ],
     ),
     Line,
-    Cmd("Khởi động lại gotiengviet", ID_RESTART),
-    Cmd("Khởi động lại gotiengviet quyền Admin", ID_RESTART_ADMIN),
+    Cmd("Khởi động lại", ID_RESTART),
+    Cmd("Khởi động lại quyền Admin", ID_RESTART_ADMIN),
     Cmd("Cài đặt", ID_SETTINGS),
-    Cmd("About gotiengviet", ID_ABOUT),
+    Cmd("About", ID_ABOUT),
     Line,
     Cmd("Thoát", ID_EXIT),
 ];
@@ -627,7 +674,12 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             WM_LBUTTONUP => SETTINGS.toggle(),
             WM_LBUTTONDBLCLK => settings::show(),
             WM_RBUTTONUP => show_menu(),
-            NIN_BALLOONUSERCLICK => update::open_page(),
+            NIN_BALLOONUSERCLICK => {
+                if update::can_install() {
+                    settings::show();
+                }
+                on_update();
+            }
             _ => {}
         },
         WM_GTV_UPDATE => {
@@ -665,6 +717,9 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             }
             TIMER_UPDATE => {
                 unsafe { SetTimer(w, TIMER_UPDATE, UPDATE_PERIOD_MS, None) };
+                if !update::busy() {
+                    update::clean();
+                }
                 auto_check_update();
             }
             _ => {

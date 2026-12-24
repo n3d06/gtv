@@ -46,7 +46,8 @@ Windows -> input/hook.rs -> input/engine.rs -> input/telex.rs
 | `src/ui/settings.rs` | Bảng điều khiển |
 | `src/ui/macro_editor.rs` | Bảng gõ tắt |
 | `src/ui/list_editor.rs` | Danh sách app loại trừ |
-| `src/ui/list_view.rs` | Lệnh dùng chung cho hai danh sách trên |
+| `src/ui/game_list.rs` | Danh sách game Windows đã nhận ra |
+| `src/ui/list_view.rs` | Lệnh dùng chung cho các danh sách trên |
 | `src/ui/tray.rs` | Icon khay, menu, lưu cài đặt |
 | `src/selftest.rs` | Chế độ `--selftest`, không phải unit test |
 
@@ -58,7 +59,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - Danh sách: `%APPDATA%\gotiengviet\macro.txt` và `exclude.txt`, cứ 3 giây kiểm tra một lần và tự nạp lại nếu bị sửa ngoài app. File được ghi ra `.tmp` rồi mới thay file cũ.
 - `OPT_NO_*`, `OPT_OLD_STYLE`, `OPT_STRICT_MARKS` là bit **tắt** của mục mặc định bật. Nhờ vậy cài đặt của bản cũ vẫn đúng. Thêm tùy chọn mới thì dùng bit mới, không đổi nghĩa bit cũ, và cập nhật `OPT_ALL`.
 - Dòng `app.exe | mẫu;mẫu` trong `exclude.txt` chỉ loại trừ cửa sổ có tiêu đề khớp (`*`, `?`; mẫu không có hai dấu này thì chỉ cần nằm trong tiêu đề). Luật có tiêu đề chỉ xét ở `tray.rs`, vì chỉ ở đó biết lúc tiêu đề đổi; `hook.rs` chỉ xét luật cho cả app.
-- `OPT_GAMES` coi game là app loại trừ, mặc định tắt. Danh sách lấy từ `HKCU\System\GameConfigStore`, so theo đường dẫn đầy đủ; Windows có thể ghi cả app không phải game, như `javaw.exe`.
+- `OPT_GAMES` coi game là app loại trừ, mặc định tắt. Danh sách lấy từ `HKCU\System\GameConfigStore`, so theo đường dẫn đầy đủ; Windows có thể nhận nhầm, nên nút Xem cho bỏ dấu từng game; game bị bỏ dấu ghi trong `typed_games.txt` theo tên file, vì có game (Roblox) đổi thư mục mỗi lần cập nhật.
 - Biến trong gõ tắt (`%dd/MM/yyyy%`, `%CLIPBOARD%`...) nằm ở `src/data/vars.rs`. Luồng gửi phím mới tính giá trị, không tính trong hook, vì đọc clipboard có thể chậm. Chữ giữa hai dấu `%` mà không phải biến thì để nguyên; muốn gõ đúng dấu `%` thì viết `\%`. Chưa có âm lịch. `%COUNTER%` nhớ trong khóa `Counters`, xóa dòng gõ tắt rồi lưu thì đếm lại từ đầu.
 - Mỗi dòng `macro.txt` là `chữ tắt - nội dung`. Chỗ xuống dòng ghi là `⏎`. Cũng đọc được `:`, `=`, và `||` của EVKey. Chữ tắt gồm chữ cái và chữ số, có ít nhất một chữ cái. Với VNI, phím số nào đang là dấu thì vẫn thành dấu, nên `2a1` không gõ ra được.
 
@@ -98,7 +99,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - Trong `settings.rs`, số của control cho biết tab: 100 là Cơ bản, 200 là Phím tắt, 300 là Hệ thống. Mục chưa làm thì khai báo bằng `off(...)` để mờ đi.
 - Bảng điều khiển đổi mục nào lưu ngay mục đó. Riêng bảng gõ tắt chỉ ghi khi bấm Lưu, và khóa cửa sổ chủ để việc hỏi lưu không bị bỏ qua.
 - Theme của Windows luôn vẽ chữ ô chọn màu đen, nên nền tối phải tự vẽ chữ.
-- Mô tả khi rê chuột khai báo trong `TIPS` (`settings.rs`, `list_editor.rs`). Thêm mục mới thì thêm mô tả; mục chưa làm thì ghi "(chưa hỗ trợ)".
+- Mô tả khi rê chuột khai báo trong `TIPS` (`settings.rs`, `list_editor.rs`). Thêm mục mới thì thêm mô tả; mục chưa làm thì ghi "(chưa hỗ trợ)". Mô tả dài tối đa hai dòng và không chứa `\n`: có ngắt dòng thì Windows vẽ khung vuông thay cho bóng.
 - Tooltip cũng gửi `NM_CUSTOMDRAW` về cửa sổ, nên phải so `hwndFrom` trước khi tự vẽ ô.
 - Sửa giao diện thì xem cả nền sáng lẫn nền tối.
 
@@ -110,7 +111,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 
 ## Kiểm tra bản mới
 
-- `sys/update.rs` hỏi GitHub bản phát hành gần nhất, chỉ báo và mở trang tải, không tự tải hay cài. Không dùng địa chỉ `/latest` vì nó bỏ qua bản beta.
+- `sys/update.rs` hỏi GitHub bản phát hành gần nhất, và chỉ cập nhật khi người dùng bấm: tải bộ cài, so SHA-256 với mã trong API của GitHub, chạy bộ cài im lặng. Bộ cài tự tắt app rồi mở bản mới. Mã này chống file hỏng, không phải chữ ký số. Bản chạy lẻ (không có `unins000.exe` cạnh exe) hoặc lúc lỗi thì mở trang tải. Không dùng địa chỉ `/latest` vì nó bỏ qua bản beta.
 - `beta.10` mới hơn `beta.9`; bản chính thức mới hơn mọi bản beta cùng số.
 
 ## Quy ước

@@ -43,8 +43,7 @@ static CTLS: [Ctl; 11] = [
     ctl(Class::Button, "Chèn &biến", PUSH, ID_VARS, [113, 466, 93, 32]),
 ];
 
-const TIPS: [(i32, &str); 1] =
-    [(ID_VARS, "Chèn ngày giờ, nội dung Clipboard, số đếm... Khi gõ tắt, bộ gõ thay biến bằng giá trị lúc đó")];
+const TIPS: [(i32, &str); 1] = [(ID_VARS, "Chèn ngày giờ, Clipboard, số đếm vào nội dung gõ tắt")];
 
 const VARS: [(&str, &str); 14] = [
     ("Ngày (24/12/2026)", "%dd/MM/yyyy%"),

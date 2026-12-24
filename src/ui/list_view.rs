@@ -68,6 +68,10 @@ fn set_state(lv: HWND, row: usize, state: u32, mask: u32) {
     send(lv, LVM_SETITEMSTATE, row, &raw const it as LPARAM);
 }
 
+pub fn check(lv: HWND, row: usize, on: bool) {
+    set_state(lv, row, (on as u32 + 1) << 12, LVIS_STATEIMAGEMASK);
+}
+
 pub fn select(lv: HWND, row: usize) {
     let both = LVIS_SELECTED | LVIS_FOCUSED;
     set_state(lv, usize::MAX, 0, LVIS_SELECTED);

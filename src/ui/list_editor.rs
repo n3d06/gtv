@@ -10,7 +10,7 @@ use crate::data::exclude::{self, Rule};
 use crate::input::engine::{OPT_GAMES, SETTINGS};
 use crate::sys::{file_name, process, wide};
 use crate::ui::window::{self, Class, Ctl, Win, ctl, send};
-use crate::ui::{list_view, settings, tray};
+use crate::ui::{game_list, list_view, settings, tray};
 
 const ID_ADD: i32 = IDOK;
 const ID_CLOSE: i32 = IDCANCEL;
@@ -22,6 +22,7 @@ const ID_BROWSE: i32 = 14;
 const ID_TITLE: i32 = 15;
 const ID_TITLE_LABEL: i32 = 16;
 const ID_GAMES: i32 = 17;
+const ID_SHOW_GAMES: i32 = 18;
 
 const GROUP: u32 = WS_GROUP | WS_TABSTOP;
 const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
@@ -30,7 +31,7 @@ const ENTRY: u32 = (CBS_DROPDOWN | CBS_SORT | CBS_AUTOHSCROLL) as u32 | WS_VSCRO
 const EDIT: u32 = ES_AUTOHSCROLL as u32 | WS_BORDER | GROUP;
 const LIST: u32 = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SORTASCENDING | WS_BORDER | GROUP;
 
-static CTLS: [Ctl; 10] = [
+static CTLS: [Ctl; 11] = [
     ctl(Class::Static, "Tên file c.trình (filename.exe)", SS_LEFT, ID_LABEL, [12, 14, 334, 16]),
     ctl(Class::Combo, "", ENTRY, ID_ENTRY, [12, 38, 256, 260]),
     ctl(Class::Button, "...", PUSH, ID_BROWSE, [278, 38, 68, 24]),
@@ -40,21 +41,18 @@ static CTLS: [Ctl; 10] = [
     ctl(Class::Button, "&Xoá", PUSH, ID_DELETE, [278, 166, 68, 28]),
     ctl(Class::List, "", LIST, ID_LIST, [12, 130, 256, 200]),
     ctl(Class::Button, "Đó&ng", PUSH, ID_CLOSE, [278, 302, 68, 28]),
-    ctl(Class::Button, "Tự tắt tiếng Việt trong &game", BS_AUTOCHECKBOX as u32 | GROUP, ID_GAMES, [12, 340, 334, 20]),
+    ctl(Class::Button, "Tự tắt tiếng Việt trong &game", BS_AUTOCHECKBOX as u32 | GROUP, ID_GAMES, [12, 340, 256, 28]),
+    ctl(Class::Button, "X&em", PUSH, ID_SHOW_GAMES, [278, 340, 68, 28]),
 ];
 
 const TIPS: [(i32, &str); 4] = [
     (ID_BROWSE, "Chọn file chương trình"),
-    (
-        ID_TITLE,
-        "Để trống thì tắt tiếng Việt ở cả chương trình.\nGhi tiêu đề thì chỉ tắt ở cửa sổ có tiêu đề đó. \
-         Dùng * thay cho nhiều chữ, ? thay cho một chữ, dấu ; để ngăn cách nhiều tiêu đề.\nVí dụ: *.rs - *;Terminal",
-    ),
-    (ID_GAMES, "Nhận ra game theo danh sách của Windows (Game Bar), không cần thêm từng game vào đây"),
-    (ID_LIST, "Bấm đúp vào một dòng để sửa"),
+    (ID_TITLE, "Chỉ loại trừ cửa sổ có tiêu đề này. Dùng * thay cho chữ bất kỳ, dấu ; để thêm tiêu đề khác"),
+    (ID_GAMES, "Nhận ra game theo danh sách của Windows"),
+    (ID_SHOW_GAMES, "Xem các game đã nhận ra, chọn game vẫn gõ tiếng Việt"),
 ];
 
-static WIN: Win = Win::new(&CTLS, (361, 372), Some(size_column)).with(0, 13);
+static WIN: Win = Win::new(&CTLS, (361, 380), Some(size_column)).with(0, 13);
 
 fn list() -> HWND {
     WIN.item(ID_LIST)
@@ -170,6 +168,7 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 ID_DELETE => delete_selected(),
                 ID_BROWSE => browse(),
                 ID_GAMES => tray::set_options(SETTINGS.options() ^ OPT_GAMES),
+                ID_SHOW_GAMES => game_list::show(w),
                 ID_CLOSE => WIN.close(),
                 _ => {}
             }

@@ -20,7 +20,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use windows_sys::core::{BOOL, w};
 
-use crate::data::{exclude, macros};
+use crate::data::{exclude, macros, typed_games};
 use crate::input::{emit, hook};
 use crate::log::log;
 use crate::sys::autostart;
@@ -78,6 +78,7 @@ fn main() {
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 
     exclude::init();
+    typed_games::init();
     macros::init();
     log::start_keys();
     if !emit::start() || !hook::start() {

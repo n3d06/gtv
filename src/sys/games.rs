@@ -1,5 +1,6 @@
 //! Danh sách game mà Windows (Game Bar) đã nhận ra trên máy này.
 
+use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
 
@@ -7,6 +8,8 @@ use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HANDLE, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Registry::*;
 use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows_sys::core::{PCWSTR, w};
+
+use crate::sys::file_name;
 
 const STORE: PCWSTR = w!("System\\GameConfigStore\\Children");
 
@@ -30,8 +33,8 @@ fn path_in(key: HKEY, child: PCWSTR) -> Option<String> {
         return None;
     }
     let text = String::from_utf16_lossy(&buf[..bytes as usize / 2]);
-    let path = text.trim_end_matches('\0').to_lowercase();
-    (!path.is_empty()).then_some(path)
+    let path = text.trim_end_matches('\0');
+    (!path.is_empty()).then(|| path.to_owned())
 }
 
 fn read(key: HKEY) -> Vec<String> {
@@ -70,14 +73,28 @@ impl Store {
     }
 }
 
-pub fn has(exe_path: &str) -> bool {
+fn with_paths<T: Default>(use_paths: impl FnOnce(&[String]) -> T) -> T {
     let mut opened = OPENED.lock().unwrap();
     if opened.is_none() {
         *opened = Store::open();
     }
-    let Some(s) = opened.as_mut() else { return false };
+    let Some(s) = opened.as_mut() else { return T::default() };
     if unsafe { WaitForSingleObject(s.changed, 0) } == WAIT_OBJECT_0 {
         s.load();
     }
-    s.paths.contains(&exe_path.to_lowercase())
+    use_paths(&s.paths)
+}
+
+pub fn has(exe_path: &str) -> bool {
+    let path = exe_path.to_lowercase();
+    with_paths(|all| all.iter().any(|p| p.to_lowercase() == path))
+}
+
+/// Thư mục và tên file của các game còn trên máy.
+pub fn list() -> Vec<(String, String)> {
+    let mut paths = with_paths(<[String]>::to_vec);
+    paths.retain(|p| Path::new(p).is_file());
+    paths.sort_by_key(|p| (file_name(p).to_lowercase(), p.to_lowercase()));
+    paths.dedup_by_key(|p| p.to_lowercase());
+    paths.iter().filter_map(|p| p.rsplit_once('\\')).map(|(d, f)| (d.to_owned(), f.to_owned())).collect()
 }

@@ -42,7 +42,7 @@ fn inside(exe: &str, dirs: &[String]) -> bool {
 }
 
 /// Task admin không hỏi UAC: exe ngoài Program Files thì ai cũng thay được để mượn quyền.
-fn protected_exe() -> Option<String> {
+pub fn protected_exe() -> Option<String> {
     let dirs: Vec<String> = [FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86].iter().filter_map(known_folder).collect();
     exe_path().filter(|exe| inside(exe, &dirs))
 }

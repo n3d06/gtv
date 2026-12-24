@@ -17,7 +17,7 @@ use crate::input::hook;
 use crate::sys::update::{self, State};
 use crate::sys::{autostart, process, wide};
 use crate::ui::window::{self, Class, Ctl, Win, ctl, pal};
-use crate::ui::{list_editor, macro_editor, tray};
+use crate::ui::{game_list, list_editor, macro_editor, tray};
 
 const ID_CLOSE: i32 = IDOK;
 const ID_EXIT: i32 = 10;
@@ -287,12 +287,16 @@ fn refresh_update() {
     let text = match st {
         State::Checking => "Đang kiểm tra...".to_owned(),
         State::Latest => "Đã là bản mới nhất".to_owned(),
+        State::Newer if update::can_install() => format!("Cập nhật {}", update::latest()),
         State::Newer => format!("Tải bản {}", update::latest()),
+        State::Downloading => format!("Đang tải {}%", update::percent()),
+        State::Installing => "Đang cài...".to_owned(),
+        State::Failed => "Lỗi, mở trang tải".to_owned(),
         State::Error => "Không kiểm tra được".to_owned(),
         State::Idle => "Kiểm tra cập nhật...".to_owned(),
     };
     WIN.set_item_text(ID_UPDATE, &text);
-    WIN.enable(ID_UPDATE, st != State::Checking);
+    WIN.enable(ID_UPDATE, !update::busy());
 }
 
 /// (mục, bit tùy chọn, bật mục là bật bit)
@@ -615,8 +619,7 @@ fn on_command(id: i32) {
         ID_ADMIN => return tray::switch_admin(),
         ID_EXCLUDES => return list_editor::show(WIN.hwnd()),
         ID_MACROS => return macro_editor::show(WIN.hwnd()),
-        ID_UPDATE if update::state() == State::Newer => return update::open_page(),
-        ID_UPDATE => return tray::check_update(),
+        ID_UPDATE => return tray::on_update(),
         ID_TAB..=23 => {
             let tab = (id - ID_TAB) as usize;
             if tab != CUR_TAB.load(Relaxed) {
@@ -717,5 +720,8 @@ pub fn show() {
 }
 
 pub fn dialog_message(msg: &MSG) -> bool {
-    list_editor::dialog_message(msg) || macro_editor::dialog_message(msg) || WIN.dialog_message(msg)
+    game_list::dialog_message(msg)
+        || list_editor::dialog_message(msg)
+        || macro_editor::dialog_message(msg)
+        || WIN.dialog_message(msg)
 }

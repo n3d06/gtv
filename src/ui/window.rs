@@ -459,6 +459,30 @@ impl Win {
         unsafe { SetWindowPos(self.hwnd(), null_mut(), x, y, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE) };
     }
 
+    /// Đặt sát bên phải `other`, hết chỗ thì sang trái, không đủ cả hai thì nép vào mép màn hình.
+    pub fn move_beside(&self, other: HWND) {
+        unsafe {
+            let mut o = std::mem::zeroed();
+            let mut r = std::mem::zeroed();
+            GetWindowRect(other, &mut o);
+            GetWindowRect(self.hwnd(), &mut r);
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = size_of::<MONITORINFO>() as u32;
+            GetMonitorInfoW(MonitorFromWindow(other, MONITOR_DEFAULTTONEAREST), &mut mi);
+            let area = mi.rcWork;
+            let (w, h) = (r.right - r.left, r.bottom - r.top);
+            let x = if o.right + w <= area.right {
+                o.right
+            } else if o.left - w >= area.left {
+                o.left - w
+            } else {
+                (area.right - w).max(area.left)
+            };
+            let y = o.top.min(area.bottom - h).max(area.top);
+            SetWindowPos(self.hwnd(), null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
     pub fn create(&self, class: PCWSTR, proc: WNDPROC, title: &str, owner: HWND) -> bool {
         if self.is_open() {
             self.raise();
