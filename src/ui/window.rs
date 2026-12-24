@@ -3,7 +3,9 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::Relaxed};
 
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
+};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Controls::Dialogs::*;
@@ -271,8 +273,12 @@ impl Win {
         self.hwnd.get()
     }
 
-    pub fn is_open(&self) -> bool {
+    pub fn exists(&self) -> bool {
         !self.hwnd().is_null()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.exists() && unsafe { IsWindowVisible(self.hwnd()) } != 0
     }
 
     pub fn item(&self, id: i32) -> HWND {
@@ -299,12 +305,29 @@ impl Win {
         unsafe { EnableWindow(self.item(id), on as BOOL) };
     }
 
+    pub fn raise(&self) {
+        unsafe {
+            ShowWindow(self.hwnd(), SW_RESTORE);
+            SetForegroundWindow(self.hwnd());
+        }
+    }
+
+    pub fn hide(&self) {
+        unsafe { ShowWindow(self.hwnd(), SW_HIDE) };
+    }
+
+    /// Đưa cửa sổ đang ẩn về màn hình có con trỏ chuột.
+    pub fn recall(&self) {
+        self.place(null_mut());
+        self.place(null_mut()); // màn hình khác DPI thì lần đầu mới đổi tỉ lệ
+    }
+
     pub fn close(&self) {
         unsafe { DestroyWindow(self.hwnd()) };
     }
 
     pub fn dialog_message(&self, msg: &MSG) -> bool {
-        self.is_open() && unsafe { IsDialogMessageW(self.hwnd(), msg) } != 0
+        self.exists() && unsafe { IsDialogMessageW(self.hwnd(), msg) } != 0
     }
 
     pub fn add_tips(&self, tips: &[(i32, &str)]) {
@@ -415,12 +438,30 @@ impl Win {
         }
     }
 
+    fn place(&self, owner: HWND) {
+        let mut r = RECT { left: 0, top: 0, right: self.scale(self.size.0), bottom: self.scale(self.size.1) };
+        let mut area = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe {
+            AdjustWindowRectExForDpi(&mut r, self.style, 0, 0, self.dpi());
+            if owner.is_null() {
+                let mut pt = POINT { x: 0, y: 0 };
+                GetCursorPos(&mut pt);
+                let mut mi: MONITORINFO = std::mem::zeroed();
+                mi.cbSize = size_of::<MONITORINFO>() as u32;
+                GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
+                area = mi.rcWork;
+            } else {
+                GetWindowRect(owner, &mut area);
+            }
+        }
+        let (cw, ch) = (r.right - r.left, r.bottom - r.top);
+        let (x, y) = ((area.left + area.right - cw) / 2, (area.top + area.bottom - ch) / 2);
+        unsafe { SetWindowPos(self.hwnd(), null_mut(), x, y, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE) };
+    }
+
     pub fn create(&self, class: PCWSTR, proc: WNDPROC, title: &str, owner: HWND) -> bool {
         if self.is_open() {
-            unsafe {
-                ShowWindow(self.hwnd(), SW_RESTORE);
-                SetForegroundWindow(self.hwnd());
-            }
+            self.raise();
             return false;
         }
         unsafe {
@@ -476,25 +517,10 @@ impl Win {
             self.set_icons();
             self.apply_theme();
 
-            let mut r = RECT { left: 0, top: 0, right: self.scale(self.size.0), bottom: self.scale(self.size.1) };
-            AdjustWindowRectExForDpi(&mut r, self.style, 0, 0, self.dpi());
-            let (cw, ch) = (r.right - r.left, r.bottom - r.top);
-            if owner.is_null() {
-                let mut mi: MONITORINFO = std::mem::zeroed();
-                mi.cbSize = size_of::<MONITORINFO>() as u32;
-                GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
-                area = mi.rcWork;
-            }
-            SetWindowPos(
-                w,
-                null_mut(),
-                (area.left + area.right - cw) / 2,
-                (area.top + area.bottom - ch) / 2,
-                cw,
-                ch,
-                SWP_NOZORDER,
-            );
+            let instant: BOOL = 1;
+            DwmSetWindowAttribute(w, DWMWA_TRANSITIONS_FORCEDISABLED as u32, (&raw const instant).cast(), 4);
         }
+        self.place(owner);
         true
     }
 
@@ -507,7 +533,11 @@ impl Win {
         // Vẽ xong mới cho thấy, không thì nháy trắng ở nền tối.
         self.cloak(true);
         unsafe {
-            ShowWindow(self.hwnd(), SW_SHOW);
+            if IsIconic(self.hwnd()) != 0 {
+                ShowWindow(self.hwnd(), SW_RESTORE);
+            }
+            let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
+            SetWindowPos(self.hwnd(), null_mut(), 0, 0, 0, 0, keep | SWP_SHOWWINDOW);
             let all = RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW;
             RedrawWindow(self.hwnd(), null(), null_mut(), all);
         }

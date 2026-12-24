@@ -244,7 +244,10 @@ static WIN: Win = Win::new(&CTLS, (525, 414), None).with(WS_MINIMIZEBOX | WS_CLI
 static CUR_TAB: AtomicUsize = AtomicUsize::new(0);
 
 fn set_check(id: i32, on: bool) {
-    window::send(WIN.item(id), BM_SETCHECK, if on { BST_CHECKED } else { BST_UNCHECKED } as WPARAM, 0);
+    let (h, state) = (WIN.item(id), if on { BST_CHECKED } else { BST_UNCHECKED });
+    if window::send(h, BM_GETCHECK, 0, 0) != state as LRESULT {
+        window::send(h, BM_SETCHECK, state as WPARAM, 0);
+    }
 }
 
 fn show_tab(tab: usize) {
@@ -252,8 +255,13 @@ fn show_tab(tab: usize) {
     let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
     for c in CTLS.iter().filter(|c| c.id >= 100) {
         let on = c.id / 100 == tab as i32 + 1;
+        let h = WIN.item(c.id);
         let flags = keep | if on { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
-        unsafe { SetWindowPos(WIN.item(c.id), null_mut(), 0, 0, 0, 0, flags) };
+        unsafe {
+            if (GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE != 0) != on {
+                SetWindowPos(h, null_mut(), 0, 0, 0, 0, flags);
+            }
+        }
     }
     for i in 0..3 {
         set_check(ID_TAB + i, i == tab as i32);
@@ -309,7 +317,7 @@ const OPTS: [(i32, u32, bool); 15] = [
 const METHODS: [(&str, u32); 3] = [("Telex", OPT_W_ALONE), ("VNI", OPT_VNI), ("Telex đơn giản", 0)];
 
 pub fn hwnd() -> HWND {
-    WIN.hwnd()
+    if WIN.is_open() { WIN.hwnd() } else { null_mut() }
 }
 
 pub fn is_open() -> bool {
@@ -331,7 +339,7 @@ pub fn set_method(i: usize) {
 }
 
 pub fn refresh() {
-    if !WIN.is_open() {
+    if !WIN.exists() {
         return;
     }
     let opts = SETTINGS.options();
@@ -601,7 +609,7 @@ fn on_command(id: i32) {
         return refresh();
     }
     match id {
-        ID_CLOSE | IDCANCEL | ID_SAVE => return WIN.close(),
+        ID_CLOSE | IDCANCEL | ID_SAVE => return hide(),
         ID_EXIT => return tray::quit(),
         ID_HOME => return update::open_home(),
         ID_ADMIN => return tray::switch_admin(),
@@ -639,6 +647,10 @@ fn on_method() {
 }
 
 extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_CLOSE {
+        hide();
+        return 0;
+    }
     if let Some(r) = WIN.handle(msg, wp, lp) {
         return r;
     }
@@ -674,7 +686,16 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
 }
 
-pub fn show() {
+fn hide() {
+    list_editor::close();
+    WIN.hide();
+}
+
+/// Dựng sẵn cửa sổ ở trạng thái ẩn, vì tạo hơn 50 ô mất lâu hơn hẳn việc hiện ra.
+pub fn prepare() {
+    if WIN.exists() {
+        return;
+    }
     let admin = if process::is_elevated() { " - Admin" } else { "" };
     let title = format!("gotiengviet x64 - {}{admin}", update::VERSION);
     if WIN.create(w!("GotiengvietSettings"), Some(proc), &title, null_mut()) {
@@ -682,8 +703,17 @@ pub fn show() {
         WIN.add_tips(&TIPS);
         refresh();
         show_tab(CUR_TAB.load(Relaxed));
-        WIN.show(ID_CLOSE);
     }
+}
+
+pub fn show() {
+    if WIN.is_open() {
+        return WIN.raise();
+    }
+    prepare();
+    WIN.recall();
+    refresh();
+    WIN.show(ID_CLOSE);
 }
 
 pub fn dialog_message(msg: &MSG) -> bool {

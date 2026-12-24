@@ -89,6 +89,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 ## Giao diện
 
 - Tọa độ trong `CTLS` là pixel ở 96 DPI; `Win` tự nhân tỉ lệ. Bảng điều khiển và bảng gõ tắt lấy vị trí theo EVKey.
+- Bảng điều khiển được dựng sẵn 3 giây sau khi chạy; đóng chỉ là ẩn đi. Muốn biết nó có đang hiện không thì dùng `is_open`, còn `exists` là đã dựng.
 - `Win::show` che cửa sổ (DWM cloak) tới khi vẽ xong, để không nháy trắng ở nền tối.
 - Trong `settings.rs`, số của control cho biết tab: 100 là Cơ bản, 200 là Phím tắt, 300 là Hệ thống. Mục chưa làm thì khai báo bằng `off(...)` để mờ đi.
 - Bảng điều khiển đổi mục nào lưu ngay mục đó. Riêng bảng gõ tắt chỉ ghi khi bấm Lưu, và khóa cửa sổ chủ để việc hỏi lưu không bị bỏ qua.

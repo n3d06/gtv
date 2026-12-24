@@ -506,7 +506,15 @@ fn show_menu() {
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         SetForegroundWindow(wnd());
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, 0, wnd(), null());
+        let cmd = TrackPopupMenu(
+            m,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_NOANIMATION,
+            pt.x,
+            pt.y,
+            0,
+            wnd(),
+            null(),
+        );
         PostMessageW(wnd(), WM_NULL, 0, 0);
         DestroyMenu(m);
         cmd as usize
@@ -605,6 +613,7 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             _ => {
                 if wp == TIMER_TRIM_ONCE {
                     unsafe { KillTimer(w, TIMER_TRIM_ONCE) };
+                    settings::prepare();
                 }
                 trim();
             }

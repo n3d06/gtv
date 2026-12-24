@@ -160,6 +160,10 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     }
 }
 
+pub fn close() {
+    WIN.close();
+}
+
 pub fn show(owner: HWND) {
     if !WIN.create(w!("GotiengvietExclude"), Some(proc), "Loại trừ ứng dụng", owner) {
         return;
@@ -167,12 +171,12 @@ pub fn show(owner: HWND) {
     list_view::init(list(), &[""]);
     load_rows();
     send(entry(), CB_LIMITTEXT, 260, 0);
-    for name in process::running() {
-        send(entry(), CB_ADDSTRING, 0, wide(&name).as_ptr() as LPARAM);
-    }
     WIN.add_tips(&TIPS);
     size_column(&WIN);
     WIN.show(ID_ENTRY);
+    for name in process::running() {
+        send(entry(), CB_ADDSTRING, 0, wide(&name).as_ptr() as LPARAM);
+    }
 }
 
 pub fn dialog_message(msg: &MSG) -> bool {
