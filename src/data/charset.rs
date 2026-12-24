@@ -26,12 +26,14 @@ pub const NAMES: [&str; 17] = [
 ];
 
 pub const UNICODE: usize = 0;
+pub const VNI: usize = 1;
 pub const TCVN3: usize = 2;
 const COMBINED: usize = 3;
 const UTF8: usize = 4;
 pub const VIQR: usize = 5;
 const NCR_DEC: usize = 7;
 const NCR_HEX: usize = 8;
+pub const VPS: usize = 10;
 const C_STRING: usize = 15;
 
 const TABLES: &str = include_str!("charset/tables.txt");
@@ -72,14 +74,14 @@ const CP1252: [u16; 32] = [
     0x17E, 0x178,
 ];
 
-fn from_byte(b: u8) -> char {
+pub fn from_byte(b: u8) -> char {
     match b {
         0x80..=0x9F => char::from_u32(CP1252[b as usize - 0x80] as u32).unwrap_or(b as char),
         _ => b as char,
     }
 }
 
-fn to_byte(c: char) -> Option<u8> {
+pub fn to_byte(c: char) -> Option<u8> {
     match CP1252.iter().position(|&w| w as u32 == c as u32) {
         Some(i) => Some(0x80 + i as u8),
         None => u8::try_from(c as u32).ok(),
@@ -120,7 +122,7 @@ impl Table {
     fn new(cs: usize) -> Self {
         let mut t = Self::default();
         match cs {
-            1 => t.load("VNI"),
+            VNI => t.load("VNI"),
             TCVN3 => t.load("TCVN3"),
             VIQR => {
                 t.load("VIQR");
@@ -136,7 +138,7 @@ impl Table {
                 t.load("CP1258");
             }
             9 => t.load("VISCII"),
-            10 => t.load("VPS"),
+            VPS => t.load("VPS"),
             11 => t.load("BKHCM1"),
             12 => t.load("BKHCM2"),
             13 => t.load("VIETWARE_F"),
@@ -328,14 +330,14 @@ pub enum Case {
     Words,
 }
 
-fn change_case(text: &str, case: Case) -> String {
-    let mut start = true;
+/// `start`: chữ kế tiếp có đứng đầu câu hay đầu từ không.
+fn change_case(text: &str, case: Case, start: &mut bool, line_ends: bool) -> String {
     text.chars()
         .map(|c| {
-            let big = start;
-            start = match case {
+            let big = *start;
+            *start = match case {
                 Case::Words => !c.is_alphanumeric(),
-                _ => matches!(c, '.' | '!' | '?' | '\n') || start && !c.is_alphanumeric(),
+                _ => matches!(c, '.' | '!' | '?') || line_ends && c == '\n' || big && !c.is_alphanumeric(),
             };
             match case {
                 Case::Keep => c,
@@ -368,13 +370,69 @@ pub struct Job {
     pub no_marks: bool,
 }
 
-pub fn convert(text: &str, job: Job) -> String {
-    let mut text = change_case(&decode(job.from, text), job.case);
-    if job.no_marks {
-        text = text.chars().map(bare).collect();
+/// Một đoạn chữ cùng định dạng.
+#[derive(Default)]
+pub struct Run {
+    pub text: String,
+    pub from: usize,
+    /// Phông chỉ có chữ hoa, như .VnTimeH.
+    pub capital: bool,
+    /// Đứng đầu dòng.
+    pub starts: bool,
+    /// Viết liền với đoạn trước.
+    pub joined: bool,
+}
+
+/// Một chữ nhiều ký tự có thể bị cắt giữa hai đoạn, khi đó dồn về đoạn trước.
+fn rejoin(runs: &mut [Run]) {
+    for i in 1..runs.len() {
+        let (left, right) = runs.split_at_mut(i);
+        let (a, b) = (&mut left[i - 1], &mut right[0]);
+        if !b.joined || a.from != b.from || b.text.is_ascii() && b.from != VIQR {
+            continue;
+        }
+        let count = |s: &str| decode(b.from, s).chars().count();
+        loop {
+            let tail = a.text.char_indices().rev().nth(3).map_or(0, |(at, _)| at);
+            let head: String = b.text.chars().take(3).collect();
+            if a.text.is_empty()
+                || head.is_empty()
+                || count(&format!("{}{head}", &a.text[tail..])) >= count(&a.text[tail..]) + count(&head)
+            {
+                break;
+            }
+            a.text.push(b.text.remove(0));
+        }
     }
-    let Some(t) = Table::get(job.to).filter(|_| job.to == VIQR) else {
-        return encode(job.to, &text).into_owned();
+}
+
+/// `line_ends`: xuống dòng trong chữ là hết câu, không đúng với HTML.
+pub fn convert_runs(runs: &mut [Run], job: Job, line_ends: bool) -> Vec<String> {
+    rejoin(runs);
+    let mut start = true;
+    let one = |run: &Run| {
+        start |= run.starts;
+        let mut text = decode(run.from, &run.text);
+        if run.capital {
+            text = text.chars().map(upper).collect();
+        }
+        text = change_case(&text, job.case, &mut start, line_ends);
+        if job.no_marks {
+            text = text.chars().map(bare).collect();
+        }
+        write_code(job.to, text)
+    };
+    runs.iter().map(one).collect()
+}
+
+pub fn convert(text: &str, job: Job) -> String {
+    let run = Run { text: text.into(), from: job.from, ..Run::default() };
+    convert_runs(&mut [run], job, true).concat()
+}
+
+fn write_code(to: usize, text: String) -> String {
+    let Some(t) = Table::get(to).filter(|_| to == VIQR) else {
+        return encode(to, &text).into_owned();
     };
     // "co?" trong VIQR là "cỏ", nên dấu câu đứng sau nguyên âm phải có "\" đằng trước.
     let mut out = String::with_capacity(text.len());
@@ -390,7 +448,12 @@ pub fn convert(text: &str, job: Job) -> String {
     out
 }
 
-fn is_bytes(cs: usize) -> bool {
+/// Bảng mã cũ phải có phông riêng mới đọc được.
+pub fn has_own_fonts(cs: usize) -> bool {
+    cs != 6 && cs != UTF8 && is_bytes(cs)
+}
+
+pub fn is_bytes(cs: usize) -> bool {
     cs == UTF8 || cs != VIQR && Table::get(cs).is_some()
 }
 

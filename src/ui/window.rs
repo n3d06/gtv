@@ -128,17 +128,17 @@ pub fn warn(owner: HWND, text: &str) {
 }
 
 pub fn pick_file(owner: HWND, title: PCWSTR, filter: PCWSTR) -> Option<String> {
-    pick(owner, title, filter, OFN_FILEMUSTEXIST | OFN_HIDEREADONLY, GetOpenFileNameW)
+    pick(owner, title, filter, w!("txt"), OFN_FILEMUSTEXIST | OFN_HIDEREADONLY, GetOpenFileNameW)
 }
 
 /// Windows tự hỏi trước khi cho chọn file đã có.
-pub fn pick_new_file(owner: HWND, title: PCWSTR, filter: PCWSTR) -> Option<String> {
-    pick(owner, title, filter, OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY, GetSaveFileNameW)
+pub fn pick_new_file(owner: HWND, title: PCWSTR, filter: PCWSTR, ext: PCWSTR) -> Option<String> {
+    pick(owner, title, filter, ext, OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY, GetSaveFileNameW)
 }
 
 type Dialog = unsafe extern "system" fn(*mut OPENFILENAMEW) -> BOOL;
 
-fn pick(owner: HWND, title: PCWSTR, filter: PCWSTR, flags: u32, dialog: Dialog) -> Option<String> {
+fn pick(owner: HWND, title: PCWSTR, filter: PCWSTR, ext: PCWSTR, flags: u32, dialog: Dialog) -> Option<String> {
     let mut path = [0u16; 1024];
     let mut o = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
@@ -147,7 +147,7 @@ fn pick(owner: HWND, title: PCWSTR, filter: PCWSTR, flags: u32, dialog: Dialog) 
         lpstrFile: path.as_mut_ptr(),
         nMaxFile: path.len() as u32,
         lpstrTitle: title,
-        lpstrDefExt: w!("txt"),
+        lpstrDefExt: ext,
         Flags: OFN_EXPLORER | OFN_NOCHANGEDIR | flags,
         ..unsafe { std::mem::zeroed() }
     };

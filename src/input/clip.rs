@@ -138,42 +138,64 @@ fn decode(data: &[u8]) -> String {
 }
 
 fn read_text() -> Option<String> {
-    with_text(decode)
+    let open = Open::new()?;
+    if !owner_responds() {
+        return None;
+    }
+    read(&open, CF_UNICODETEXT, decode)
 }
 
-/// Cả đoạn chữ người dùng đã chép, để chuyển mã.
-pub fn copied_text() -> Option<String> {
-    let all = |data: &[u8]| {
-        let units = data.as_chunks().0.iter().map(|&b| u16::from_le_bytes(b)).take_while(|&u| u != 0);
-        String::from_utf16_lossy(&units.collect::<Vec<_>>())
-    };
-    with_text(all).filter(|t| !t.is_empty())
+/// Đoạn người dùng đã chép, để chuyển mã.
+#[derive(Default, PartialEq)]
+pub struct Copied {
+    pub text: String,
+    pub html: Option<Vec<u8>>,
+    pub rtf: Option<Vec<u8>>,
+}
+
+fn rich_formats() -> [u32; 2] {
+    [w!("HTML Format"), w!("Rich Text Format")].map(|name| unsafe { RegisterClipboardFormatW(name) })
+}
+
+pub fn copied() -> Option<Copied> {
+    let open = Open::new()?;
+    if !owner_responds() {
+        return None;
+    }
+    let units = |data: Vec<u8>| data.as_chunks().0.iter().map(|&b| u16::from_le_bytes(b)).collect::<Vec<_>>();
+    let text = units(read(&open, CF_UNICODETEXT, <[u8]>::to_vec)?);
+    let text = String::from_utf16_lossy(text.split(|&u| u == 0).next()?);
+    let [html, rtf] = rich_formats().map(|f| read(&open, f, <[u8]>::to_vec));
+    (!text.is_empty()).then_some(Copied { text, html, rtf })
 }
 
 fn bytes_of(text: &str) -> Vec<u8> {
     wide(text).iter().flat_map(|u| u.to_le_bytes()).collect()
 }
 
-pub fn copy(text: &str) -> bool {
+pub fn copy(new: &Copied) -> bool {
     let Some(_open) = Open::new() else { return false };
     unsafe { EmptyClipboard() };
-    put(CF_UNICODETEXT, &bytes_of(text))
+    let rich = rich_formats().into_iter().zip([&new.html, &new.rtf]);
+    let ok = rich.fold(true, |ok, (f, data)| data.as_ref().is_none_or(|d| put(f, &[d, &[0][..]].concat())) && ok);
+    put(CF_UNICODETEXT, &bytes_of(&new.text)) && ok
 }
 
-fn with_text(read: impl Fn(&[u8]) -> String) -> Option<String> {
-    let _open = Open::new()?;
-    if !owner_responds() {
-        return None;
-    }
+/// Số này đổi mỗi khi nội dung clipboard đổi.
+pub fn sequence() -> u32 {
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+fn read<T>(_: &Open, format: u32, get: impl Fn(&[u8]) -> T) -> Option<T> {
     unsafe {
-        let h = GetClipboardData(CF_UNICODETEXT);
+        let h = GetClipboardData(format);
         let p = if h.is_null() { null_mut() } else { GlobalLock(h) };
         if p.is_null() {
             return None;
         }
-        let text = read(std::slice::from_raw_parts(p as *const u8, GlobalSize(h)));
+        let data = get(std::slice::from_raw_parts(p as *const u8, GlobalSize(h)));
         GlobalUnlock(h);
-        Some(text)
+        Some(data)
     }
 }
 

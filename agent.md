@@ -43,6 +43,7 @@ Windows -> input/hook.rs -> input/engine.rs -> input/telex.rs
 | `src/data/` | `macro.txt` (gõ tắt), `exclude.txt` (app loại trừ) |
 | `src/data/vars.rs`, `number.rs` | Biến trong gõ tắt; đọc số thành chữ |
 | `src/data/charset.rs` | Bảng mã (TCVN3, VNI...), chuyển mã. Không gọi Windows |
+| `src/data/rich.rs` | Chuyển mã cho HTML và RTF, giữ định dạng. Không gọi Windows |
 | `src/sys/` | Registry, tự khởi động, danh sách game của Windows, quyền admin, kiểm tra bản mới |
 | `src/ui/window.rs` | Khung cửa sổ chung: tỉ lệ DPI, nền tối, phông |
 | `src/ui/settings.rs` | Bảng điều khiển |
@@ -79,7 +80,11 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - `charset/tables.txt`: mỗi dòng một bảng, mỗi chữ có dấu là các byte hex, cùng thứ tự với `LETTERS`. Lấy từ EVKey, có hai chỗ đã sửa vì bản gốc trùng mã hoặc không đổi được ra byte: `Ặ` của BK HCM 1 là 9E, `Ỉ` của VPS là B7. Cả hai suy từ thứ tự của bảng, chưa đối chiếu với phông thật.
 - TCVN3, Vietware F, VNU dùng chung mã cho chữ hoa và chữ thường có dấu, nên chuyển về Unicode ra chữ thường.
 - Khi chuyển sang VIQR, dấu câu sau nguyên âm được thêm `\` để đọc lại không thành dấu thanh.
-- Chuyển clipboard chỉ chuyển chữ, chưa giữ định dạng HTML hay RTF như EVKey. File bảng mã cũ ghi theo byte, còn lại ghi UTF-8.
+- Chuyển clipboard thì chuyển cả bản chữ trơn, HTML và RTF; các định dạng khác bị bỏ vì vẫn là chữ cũ. `rich.rs` chỉ đổi chữ và tên phông, phần còn lại giữ nguyên từng byte. Dữ liệu sai dạng thì bỏ riêng bản đó.
+- Trong HTML và RTF, phông cho biết bảng mã: `.Vn` là TCVN3, `VNI-` là VNI, `VPS ` là VPS. Phông `.Vn...H` và `VPS ... Hoa` chỉ có chữ hoa nên đổi luôn thành chữ hoa. Phông ký hiệu (Symbol, Wingdings) không được đụng vào, nếu không dấu đầu dòng sẽ thành chữ.
+- Chữ ư của TCVN3 là AD, trùng với gạch nối ẩn: RichEdit ghi thành `\-`, Word ghi `\'ad`. File có `\'ad` thì `\-` mới là gạch nối.
+- Clipboard vừa chuyển xong mà chuyển lần nữa thì coi như đang ở bảng mã đích, để không giải mã hai lần.
+- File bảng mã cũ ghi theo byte, còn lại ghi UTF-8.
 - F3, F4 đổi bảng mã đang gõ. Không có X UTF-8 vì trên Windows nó giống hệt Unicode. Chưa có bảng mã theo từng app.
 
 ## Luật đặt dấu dễ nhầm

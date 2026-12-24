@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::Mutex;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::SystemServices::{SS_CENTERIMAGE, SS_LEFT, SS_NOPREFIX, SS_PATHELLIPSIS};
@@ -7,7 +8,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::{PCWSTR, w};
 
 use crate::data::charset::{self, Case, Job, NAMES};
-use crate::input::clip;
+use crate::data::rich;
+use crate::input::clip::{self, Copied};
 use crate::input::engine::{Pick, SETTINGS};
 use crate::sys::{file_name, wide};
 use crate::ui::tray;
@@ -47,11 +49,11 @@ static CTLS: [Ctl; 14] = [
 ];
 
 const TIPS: [(i32, &str); 2] = [
-    (ID_CLIPBOARD, "Chuyển đoạn chữ vừa chép. Kết quả là chữ thường, không giữ phông và màu"),
-    (ID_FILE, "Chuyển một file văn bản sang file khác"),
+    (ID_CLIPBOARD, "Chuyển đoạn chữ vừa chép, giữ nguyên chữ đậm, màu và bảng"),
+    (ID_FILE, "Chuyển một file .txt hoặc .rtf sang file khác"),
 ];
 
-const TEXT_FILES: PCWSTR = w!("File văn bản (*.txt)\0*.txt\0Tất cả (*.*)\0*.*\0");
+const TEXT_FILES: PCWSTR = w!("File văn bản (*.txt; *.rtf)\0*.txt;*.rtf\0Tất cả (*.*)\0*.*\0");
 const MAX_FILE: u64 = 64 << 20;
 
 const CASES: [Case; 4] = [Case::Lower, Case::Upper, Case::Sentence, Case::Words];
@@ -93,15 +95,35 @@ fn done(job: Job) -> String {
     format!("Đã chuyển từ {} sang {}", NAMES[job.from], NAMES[job.to])
 }
 
+/// Clipboard do mình vừa chuyển, và bảng mã của nó: chuyển lần nữa thì không giải mã nhầm.
+static CONVERTED: Mutex<Option<(u32, usize)>> = Mutex::new(None);
+
 /// Chuyển chữ trong clipboard theo lựa chọn đã lưu; Err là lý do không chuyển được.
 pub fn convert_clipboard() -> Result<String, &'static str> {
-    let job = job();
-    let text = clip::copied_text().ok_or("Clipboard không có chữ")?;
-    let new = charset::convert(&text, job);
-    if new == text {
+    let mut job = job();
+    let mut last = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((seq, cs)) = *last
+        && seq == clip::sequence()
+    {
+        job.from = cs;
+    }
+    let old = clip::copied().ok_or("Clipboard không có chữ")?;
+    let new = Copied {
+        text: charset::convert(&old.text, job),
+        html: old.html.as_ref().and_then(|d| rich::html(d, job)),
+        rtf: old.rtf.as_ref().and_then(|d| rich::rtf(d, job)),
+    };
+    let trimmed =
+        |d: &Option<Vec<u8>>| d.as_ref().map(|d| d[..d.iter().rposition(|&b| b != 0).map_or(0, |n| n + 1)].to_vec());
+    if new.text == old.text && new.html == trimmed(&old.html) && new.rtf == trimmed(&old.rtf) {
         return Ok("Đoạn chữ này không có gì cần chuyển".into());
     }
-    if clip::copy(&new) { Ok(done(job)) } else { Err("Không ghi được vào Clipboard") }
+    if !clip::copy(&new) {
+        return Err("Không ghi được vào Clipboard");
+    }
+    *last = Some((clip::sequence(), job.to));
+    let plain = (old.html.is_some() || old.rtf.is_some()) && new.html.is_none() && new.rtf.is_none();
+    Ok(done(job) + if plain { ", không giữ được định dạng" } else { "" })
 }
 
 fn write(path: &str, data: &[u8]) -> bool {
@@ -122,11 +144,17 @@ fn convert_file() {
     let Ok(data) = fs::read(&source) else {
         return window::warn(WIN.hwnd(), "Không đọc được file nguồn.");
     };
-    let Some(text) = charset::read_file(job.from, &data) else {
+    let is_rtf = data.starts_with(b"{\\rtf");
+    let new = if is_rtf {
+        rich::rtf(&data, job).map(|d| (d, 0))
+    } else {
+        charset::read_file(job.from, &data).map(|t| charset::write_file(job.to, &charset::convert(&t, job)))
+    };
+    let Some((data, lost)) = new else {
         return window::warn(WIN.hwnd(), "File này không phải file văn bản dùng bảng mã nguồn đã chọn.");
     };
-    let Some(target) = window::pick_new_file(WIN.hwnd(), w!("Lưu file đích"), TEXT_FILES) else { return };
-    let (data, lost) = charset::write_file(job.to, &charset::convert(&text, job));
+    let ext = if is_rtf { w!("rtf") } else { w!("txt") };
+    let Some(target) = window::pick_new_file(WIN.hwnd(), w!("Lưu file đích"), TEXT_FILES, ext) else { return };
     if write(&target, &data) {
         let note = if lost > 0 {
             format!(", {lost} ký tự không có trong bảng mã thành dấu ?")
