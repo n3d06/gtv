@@ -57,6 +57,7 @@ Unit test nằm riêng trong `tests.rs`, cạnh phần nó kiểm tra: `src/inpu
 - Cài đặt: registry `HKCU\Software\gotiengviet`.
 - Danh sách: `%APPDATA%\gotiengviet\macro.txt` và `exclude.txt`, cứ 3 giây kiểm tra một lần và tự nạp lại nếu bị sửa ngoài app. File được ghi ra `.tmp` rồi mới thay file cũ.
 - `OPT_NO_*`, `OPT_OLD_STYLE`, `OPT_STRICT_MARKS` là bit **tắt** của mục mặc định bật. Nhờ vậy cài đặt của bản cũ vẫn đúng. Thêm tùy chọn mới thì dùng bit mới, không đổi nghĩa bit cũ, và cập nhật `OPT_ALL`.
+- Dòng `app.exe | mẫu;mẫu` trong `exclude.txt` chỉ loại trừ cửa sổ có tiêu đề khớp (`*`, `?`; mẫu không có hai dấu này thì chỉ cần nằm trong tiêu đề). Luật có tiêu đề chỉ xét ở `tray.rs`, vì chỉ ở đó biết lúc tiêu đề đổi; `hook.rs` chỉ xét luật cho cả app.
 - Biến trong gõ tắt (`%dd/MM/yyyy%`, `%CLIPBOARD%`...) nằm ở `src/data/vars.rs`. Luồng gửi phím mới tính giá trị, không tính trong hook, vì đọc clipboard có thể chậm. Chữ giữa hai dấu `%` mà không phải biến thì để nguyên; muốn gõ đúng dấu `%` thì viết `\%`. Chưa có âm lịch. `%COUNTER%` nhớ trong khóa `Counters`, xóa dòng gõ tắt rồi lưu thì đếm lại từ đầu.
 - Mỗi dòng `macro.txt` là `chữ tắt - nội dung`. Chỗ xuống dòng ghi là `⏎`. Cũng đọc được `:`, `=`, và `||` của EVKey. Chữ tắt gồm chữ cái và chữ số, có ít nhất một chữ cái. Với VNI, phím số nào đang là dấu thì vẫn thành dấu, nên `2a1` không gõ ra được.
 

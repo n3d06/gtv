@@ -24,7 +24,7 @@ use crate::input::engine::{
 use crate::input::hook;
 use crate::sys::registry::{self, APP_KEY};
 use crate::sys::update::{self, State, WM_GTV_UPDATE};
-use crate::sys::{autostart, process, wide, windows_dir};
+use crate::sys::{autostart, process, title_of, wide, windows_dir};
 use crate::ui::window::{self, Slot};
 use crate::ui::{list_editor, macro_editor, settings};
 
@@ -57,6 +57,8 @@ static WND: Slot = Slot::new();
 static ICON_V: Slot = Slot::new();
 static ICON_E: Slot = Slot::new();
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static TITLE_HOOK: Slot = Slot::new();
+static TITLE_PID: AtomicU32 = AtomicU32::new(0);
 static SWITCHING: AtomicBool = AtomicBool::new(false);
 static SOUND: AtomicBool = AtomicBool::new(true);
 static EXCLUDED: AtomicBool = AtomicBool::new(false);
@@ -325,12 +327,52 @@ pub fn quit() {
     unsafe { DestroyWindow(wnd()) };
 }
 
-fn check_foreground() {
-    let exe = process::exe_of_window(unsafe { GetForegroundWindow() });
-    let ex = SETTINGS.options() & OPT_NO_EXCLUDE == 0 && exe.is_some_and(|e| exclude::has(&e));
+/// Theo dõi tiêu đề của đúng một tiến trình; 0 là thôi theo dõi.
+fn watch_titles(pid: u32) {
+    if TITLE_PID.swap(pid, Relaxed) == pid {
+        return;
+    }
+    unsafe {
+        let new = if pid == 0 {
+            null_mut()
+        } else {
+            let event = EVENT_OBJECT_NAMECHANGE;
+            SetWinEventHook(event, event, null_mut(), Some(on_title), pid, 0, WINEVENT_OUTOFCONTEXT)
+        };
+        let old = TITLE_HOOK.set(new);
+        if !old.is_null() {
+            UnhookWinEvent(old);
+        }
+    }
+}
+
+fn foreground_excluded() -> bool {
+    let w = unsafe { GetForegroundWindow() };
+    let exe = process::exe_of_window(w).filter(|_| SETTINGS.options() & OPT_NO_EXCLUDE == 0);
+    let mut pid = 0;
+    if exe.as_ref().is_some_and(|e| exclude::has_titles(e)) {
+        unsafe { GetWindowThreadProcessId(w, &mut pid) };
+    }
+    watch_titles(pid);
+    exe.is_some_and(|e| exclude::matches(&e, &title_of(w)))
+}
+
+fn set_excluded(ex: bool) {
     hook::pause(ex);
     if EXCLUDED.swap(ex, Relaxed) != ex {
         update_icon(NIM_MODIFY);
+    }
+}
+
+fn check_foreground() {
+    set_excluded(foreground_excluded());
+}
+
+/// Tiêu đề có thể đổi liên tục; chỉ cài lại hook khi kết quả khác đi, kẻo mất từ đang gõ.
+fn check_title() {
+    let ex = foreground_excluded();
+    if ex != EXCLUDED.load(Relaxed) {
+        set_excluded(ex);
     }
 }
 
@@ -351,6 +393,12 @@ pub fn reload_files() {
 
 extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     check_foreground();
+}
+
+extern "system" fn on_title(_: HWINEVENTHOOK, _: u32, w: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object == OBJID_WINDOW && w == unsafe { GetForegroundWindow() } {
+        check_title();
+    }
 }
 
 fn notify_update() {
@@ -600,7 +648,13 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
             update_icon(NIM_MODIFY);
         }
         WM_TIMER => match wp {
-            TIMER_FILES => reload_files(),
+            TIMER_FILES => {
+                reload_files();
+                // Có cửa sổ, như console kiểu cũ, không báo khi đổi tiêu đề.
+                if TITLE_PID.load(Relaxed) != 0 {
+                    check_title();
+                }
+            }
             TIMER_ICON => add_icon(),
             TIMER_HOOK => {
                 unsafe { KillTimer(w, TIMER_HOOK) };
@@ -696,6 +750,7 @@ pub fn run(manual: bool) -> bool {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        watch_titles(0);
         if !fg_hook.is_null() {
             UnhookWinEvent(fg_hook);
         }

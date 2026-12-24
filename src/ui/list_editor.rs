@@ -6,7 +6,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VK_DELETE};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
-use crate::data::exclude;
+use crate::data::exclude::{self, Rule};
 use crate::sys::{file_name, process, wide};
 use crate::ui::window::{self, Class, Ctl, Win, ctl, send};
 use crate::ui::{list_view, settings, tray};
@@ -18,26 +18,39 @@ const ID_LIST: i32 = 11;
 const ID_ENTRY: i32 = 12;
 const ID_LABEL: i32 = 13;
 const ID_BROWSE: i32 = 14;
+const ID_TITLE: i32 = 15;
+const ID_TITLE_LABEL: i32 = 16;
 
 const GROUP: u32 = WS_GROUP | WS_TABSTOP;
 const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
 const ADD: u32 = BS_DEFPUSHBUTTON as u32 | GROUP;
 const ENTRY: u32 = (CBS_DROPDOWN | CBS_SORT | CBS_AUTOHSCROLL) as u32 | WS_VSCROLL | GROUP;
+const EDIT: u32 = ES_AUTOHSCROLL as u32 | WS_BORDER | GROUP;
 const LIST: u32 = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SORTASCENDING | WS_BORDER | GROUP;
 
-static CTLS: [Ctl; 7] = [
+static CTLS: [Ctl; 9] = [
     ctl(Class::Static, "Tên file c.trình (filename.exe)", SS_LEFT, ID_LABEL, [12, 14, 334, 16]),
     ctl(Class::Combo, "", ENTRY, ID_ENTRY, [12, 38, 256, 260]),
     ctl(Class::Button, "...", PUSH, ID_BROWSE, [278, 38, 68, 24]),
-    ctl(Class::Button, "&Thêm", ADD, ID_ADD, [278, 74, 68, 28]),
-    ctl(Class::Button, "&Xoá", PUSH, ID_DELETE, [278, 110, 68, 28]),
-    ctl(Class::List, "", LIST, ID_LIST, [12, 74, 256, 228]),
-    ctl(Class::Button, "Đó&ng", PUSH, ID_CLOSE, [278, 274, 68, 28]),
+    ctl(Class::Static, "Tiêu đề cửa sổ (không bắt buộc)", SS_LEFT, ID_TITLE_LABEL, [12, 72, 334, 16]),
+    ctl(Class::Edit, "", EDIT, ID_TITLE, [12, 94, 256, 24]),
+    ctl(Class::Button, "&Thêm", ADD, ID_ADD, [278, 130, 68, 28]),
+    ctl(Class::Button, "&Xoá", PUSH, ID_DELETE, [278, 166, 68, 28]),
+    ctl(Class::List, "", LIST, ID_LIST, [12, 130, 256, 200]),
+    ctl(Class::Button, "Đó&ng", PUSH, ID_CLOSE, [278, 302, 68, 28]),
 ];
 
-const TIPS: [(i32, &str); 1] = [(ID_BROWSE, "Chọn file chương trình")];
+const TIPS: [(i32, &str); 3] = [
+    (ID_BROWSE, "Chọn file chương trình"),
+    (
+        ID_TITLE,
+        "Để trống thì tắt tiếng Việt ở cả chương trình.\nGhi tiêu đề thì chỉ tắt ở cửa sổ có tiêu đề đó. \
+         Dùng * thay cho nhiều chữ, ? thay cho một chữ, dấu ; để ngăn cách nhiều tiêu đề.\nVí dụ: *.rs - *;Terminal",
+    ),
+    (ID_LIST, "Bấm đúp vào một dòng để sửa"),
+];
 
-static WIN: Win = Win::new(&CTLS, (361, 312), Some(size_column)).with(0, 13);
+static WIN: Win = Win::new(&CTLS, (361, 340), Some(size_column)).with(0, 13);
 
 fn list() -> HWND {
     WIN.item(ID_LIST)
@@ -51,19 +64,18 @@ fn size_column(w: &Win) {
     list_view::fill_last_column(w.item(ID_LIST), 0);
 }
 
-fn rows() -> Vec<String> {
-    (0..list_view::count(list())).map(|i| list_view::text(list(), i)).collect()
+fn row(i: usize) -> Option<Rule> {
+    Rule::parse(&list_view::text(list(), i))
 }
 
-fn find_row(name: &str) -> Option<usize> {
-    let name = name.to_lowercase();
-    rows().iter().position(|r| r.to_lowercase() == name)
+fn rows() -> Vec<Rule> {
+    (0..list_view::count(list())).filter_map(row).collect()
 }
 
 fn load_rows() {
     list_view::clear(list());
-    for name in exclude::names() {
-        list_view::add(list(), &name);
+    for rule in exclude::rules() {
+        list_view::add(list(), &rule.to_string());
     }
 }
 
@@ -83,21 +95,20 @@ fn beep() {
 }
 
 fn add() {
-    let Some(name) = exclude::normalize(&window::text_of(entry())) else {
+    let line = format!("{} | {}", window::text_of(entry()), window::text_of(WIN.item(ID_TITLE)));
+    let Some(rule) = Rule::parse(&line) else {
         beep();
         unsafe { SetFocus(entry()) };
         return;
     };
-    let i = match find_row(&name) {
-        Some(i) => {
-            list_view::set(list(), i, 0, &name);
-            i
-        }
-        None => list_view::add(list(), &name),
-    };
+    if let Some(i) = rows().iter().position(|r| r.is_for(&rule.exe)) {
+        send(list(), LVM_DELETEITEM, i, 0);
+    }
+    let i = list_view::add(list(), &rule.to_string());
     if save() {
         list_view::select(list(), i);
         window::set_text(entry(), "");
+        WIN.set_item_text(ID_TITLE, "");
     }
     unsafe { SetFocus(entry()) };
 }
@@ -111,6 +122,14 @@ fn delete_selected() {
         send(list(), LVM_DELETEITEM, i, 0);
     }
     save();
+}
+
+fn edit_selected() {
+    if let Some(rule) = list_view::selected(list()).first().and_then(|&i| row(i)) {
+        window::set_text(entry(), &rule.exe);
+        WIN.set_item_text(ID_TITLE, &rule.titles);
+        unsafe { SetFocus(WIN.item(ID_TITLE)) };
+    }
 }
 
 fn browse() {
@@ -154,6 +173,9 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             {
                 delete_selected();
             }
+            if n.idFrom == ID_LIST as usize && n.code == NM_DBLCLK {
+                edit_selected();
+            }
             0
         }
         _ => unsafe { DefWindowProcW(w, msg, wp, lp) },
@@ -171,6 +193,7 @@ pub fn show(owner: HWND) {
     list_view::init(list(), &[""]);
     load_rows();
     send(entry(), CB_LIMITTEXT, 260, 0);
+    send(WIN.item(ID_TITLE), EM_LIMITTEXT, 1000, 0);
     WIN.add_tips(&TIPS);
     size_column(&WIN);
     WIN.show(ID_ENTRY);

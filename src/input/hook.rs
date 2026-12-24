@@ -19,6 +19,7 @@ use crate::input::emit::{self, Fix, Req};
 use crate::input::engine::{Engine, Host, Key, OPT_NO_EXCLUDE, OPT_NO_PAD, OPT_SELECT, OPT_US_ONLY, SETTINGS, Window};
 use crate::log::{self, KeyEvent, log};
 use crate::sys::process::{self, Process};
+use crate::sys::title_of;
 
 const WM_HOOK_PAUSE: u32 = WM_APP + 4;
 
@@ -111,9 +112,7 @@ impl Host for System {
     }
 
     fn is_sheet(&self, w: HWND) -> bool {
-        let mut buf = [0u16; 1024];
-        let n = unsafe { GetWindowTextW(w, buf.as_mut_ptr(), buf.len() as i32) };
-        is_sheet_title(&String::from_utf16_lossy(&buf[..n.max(0) as usize]))
+        is_sheet_title(&title_of(w))
     }
 }
 
