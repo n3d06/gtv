@@ -25,11 +25,15 @@ impl Process {
         Self(unsafe { GetCurrentProcess() })
     }
 
-    pub fn exe_name(&self) -> Option<String> {
+    pub fn exe_path(&self) -> Option<String> {
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
         let ok = unsafe { QueryFullProcessImageNameW(self.0, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) };
-        (ok != 0).then(|| file_name(&String::from_utf16_lossy(&buf[..len as usize])).to_owned())
+        (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+    }
+
+    pub fn exe_name(&self) -> Option<String> {
+        self.exe_path().map(|p| file_name(&p).to_owned())
     }
 
     pub fn elevated(&self) -> Option<bool> {
@@ -84,12 +88,12 @@ pub fn window_pid(w: HWND) -> u32 {
     pids[0]
 }
 
-pub fn exe_of_window(w: HWND) -> Option<String> {
+pub fn exe_path_of_window(w: HWND) -> Option<String> {
     let pid = window_pid(w);
     if pid == 0 || pid == current_pid() {
         return None;
     }
-    Process::open(pid)?.exe_name()
+    Process::open(pid)?.exe_path()
 }
 
 pub fn running() -> Vec<String> {

@@ -88,7 +88,8 @@ pub const OPT_AUTO_RESTORE: u32 = 8192;
 pub const OPT_CLIPBOARD: u32 = 16384;
 pub const OPT_MACRO_OFF: u32 = 32768;
 pub const OPT_SELECT: u32 = 65536;
-pub const OPT_ALL: u32 = 131071;
+pub const OPT_GAMES: u32 = 131072;
+pub const OPT_ALL: u32 = 262143;
 pub const OPT_DEFAULT: u32 = OPT_MACRO | OPT_AUTO_UPDATE;
 
 pub struct Settings {

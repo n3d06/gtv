@@ -18,13 +18,13 @@ use windows_sys::core::{PCSTR, PCWSTR, w};
 
 use crate::data::{exclude, macros};
 use crate::input::engine::{
-    self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_MACRO, OPT_NO_EXCLUDE, OPT_NO_SPELL, OPT_SHOW_PANEL,
-    RESTORE_DEFAULT, SETTINGS, WM_GTV_FUNC, WM_GTV_STATE,
+    self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_GAMES, OPT_MACRO, OPT_NO_EXCLUDE, OPT_NO_SPELL,
+    OPT_SHOW_PANEL, RESTORE_DEFAULT, SETTINGS, WM_GTV_FUNC, WM_GTV_STATE,
 };
 use crate::input::hook;
 use crate::sys::registry::{self, APP_KEY};
 use crate::sys::update::{self, State, WM_GTV_UPDATE};
-use crate::sys::{autostart, process, title_of, wide, windows_dir};
+use crate::sys::{autostart, file_name, games, process, title_of, wide, windows_dir};
 use crate::ui::window::{self, Slot};
 use crate::ui::{list_editor, macro_editor, settings};
 
@@ -268,6 +268,7 @@ pub fn set_hotkey(hk: u32) {
 pub fn set_options(opts: u32) {
     SETTINGS.set_options(opts);
     registry::set_dword(APP_KEY, OPTIONS, SETTINGS.options());
+    list_editor::refresh();
     check_foreground();
 }
 
@@ -348,13 +349,15 @@ fn watch_titles(pid: u32) {
 
 fn foreground_excluded() -> bool {
     let w = unsafe { GetForegroundWindow() };
-    let exe = process::exe_of_window(w).filter(|_| SETTINGS.options() & OPT_NO_EXCLUDE == 0);
+    let opts = SETTINGS.options();
+    let path = process::exe_path_of_window(w).filter(|_| opts & OPT_NO_EXCLUDE == 0).unwrap_or_default();
+    let exe = file_name(&path);
     let mut pid = 0;
-    if exe.as_ref().is_some_and(|e| exclude::has_titles(e)) {
+    if exclude::has_titles(exe) {
         unsafe { GetWindowThreadProcessId(w, &mut pid) };
     }
     watch_titles(pid);
-    exe.is_some_and(|e| exclude::matches(&e, &title_of(w)))
+    exclude::matches(exe, &title_of(w)) || opts & OPT_GAMES != 0 && !path.is_empty() && games::has(&path)
 }
 
 fn set_excluded(ex: bool) {
@@ -650,8 +653,8 @@ extern "system" fn wnd_proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESUL
         WM_TIMER => match wp {
             TIMER_FILES => {
                 reload_files();
-                // Có cửa sổ, như console kiểu cũ, không báo khi đổi tiêu đề.
-                if TITLE_PID.load(Relaxed) != 0 {
+                // Có cửa sổ, như console kiểu cũ, không báo khi đổi tiêu đề; Windows ghi game mới sau khi game đã mở.
+                if TITLE_PID.load(Relaxed) != 0 || SETTINGS.options() & OPT_GAMES != 0 {
                     check_title();
                 }
             }

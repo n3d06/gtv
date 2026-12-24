@@ -1,4 +1,5 @@
 pub mod autostart;
+pub mod games;
 pub mod process;
 pub mod registry;
 pub mod update;

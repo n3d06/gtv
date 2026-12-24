@@ -7,6 +7,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
 use crate::data::exclude::{self, Rule};
+use crate::input::engine::{OPT_GAMES, SETTINGS};
 use crate::sys::{file_name, process, wide};
 use crate::ui::window::{self, Class, Ctl, Win, ctl, send};
 use crate::ui::{list_view, settings, tray};
@@ -20,6 +21,7 @@ const ID_LABEL: i32 = 13;
 const ID_BROWSE: i32 = 14;
 const ID_TITLE: i32 = 15;
 const ID_TITLE_LABEL: i32 = 16;
+const ID_GAMES: i32 = 17;
 
 const GROUP: u32 = WS_GROUP | WS_TABSTOP;
 const PUSH: u32 = BS_PUSHBUTTON as u32 | GROUP;
@@ -28,7 +30,7 @@ const ENTRY: u32 = (CBS_DROPDOWN | CBS_SORT | CBS_AUTOHSCROLL) as u32 | WS_VSCRO
 const EDIT: u32 = ES_AUTOHSCROLL as u32 | WS_BORDER | GROUP;
 const LIST: u32 = LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SORTASCENDING | WS_BORDER | GROUP;
 
-static CTLS: [Ctl; 9] = [
+static CTLS: [Ctl; 10] = [
     ctl(Class::Static, "Tên file c.trình (filename.exe)", SS_LEFT, ID_LABEL, [12, 14, 334, 16]),
     ctl(Class::Combo, "", ENTRY, ID_ENTRY, [12, 38, 256, 260]),
     ctl(Class::Button, "...", PUSH, ID_BROWSE, [278, 38, 68, 24]),
@@ -38,19 +40,21 @@ static CTLS: [Ctl; 9] = [
     ctl(Class::Button, "&Xoá", PUSH, ID_DELETE, [278, 166, 68, 28]),
     ctl(Class::List, "", LIST, ID_LIST, [12, 130, 256, 200]),
     ctl(Class::Button, "Đó&ng", PUSH, ID_CLOSE, [278, 302, 68, 28]),
+    ctl(Class::Button, "Tự tắt tiếng Việt trong &game", BS_AUTOCHECKBOX as u32 | GROUP, ID_GAMES, [12, 340, 334, 20]),
 ];
 
-const TIPS: [(i32, &str); 3] = [
+const TIPS: [(i32, &str); 4] = [
     (ID_BROWSE, "Chọn file chương trình"),
     (
         ID_TITLE,
         "Để trống thì tắt tiếng Việt ở cả chương trình.\nGhi tiêu đề thì chỉ tắt ở cửa sổ có tiêu đề đó. \
          Dùng * thay cho nhiều chữ, ? thay cho một chữ, dấu ; để ngăn cách nhiều tiêu đề.\nVí dụ: *.rs - *;Terminal",
     ),
+    (ID_GAMES, "Nhận ra game theo danh sách của Windows (Game Bar), không cần thêm từng game vào đây"),
     (ID_LIST, "Bấm đúp vào một dòng để sửa"),
 ];
 
-static WIN: Win = Win::new(&CTLS, (361, 340), Some(size_column)).with(0, 13);
+static WIN: Win = Win::new(&CTLS, (361, 372), Some(size_column)).with(0, 13);
 
 fn list() -> HWND {
     WIN.item(ID_LIST)
@@ -140,6 +144,11 @@ fn browse() {
     }
 }
 
+pub fn refresh() {
+    let on = SETTINGS.options() & OPT_GAMES != 0;
+    send(WIN.item(ID_GAMES), BM_SETCHECK, on as WPARAM, 0);
+}
+
 pub fn reload() {
     if WIN.is_open() {
         load_rows();
@@ -160,6 +169,7 @@ extern "system" fn proc(w: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 ID_ADD => add(),
                 ID_DELETE => delete_selected(),
                 ID_BROWSE => browse(),
+                ID_GAMES => tray::set_options(SETTINGS.options() ^ OPT_GAMES),
                 ID_CLOSE => WIN.close(),
                 _ => {}
             }
@@ -192,6 +202,7 @@ pub fn show(owner: HWND) {
     }
     list_view::init(list(), &[""]);
     load_rows();
+    refresh();
     send(entry(), CB_LIMITTEXT, 260, 0);
     send(WIN.item(ID_TITLE), EM_LIMITTEXT, 1000, 0);
     WIN.add_tips(&TIPS);
