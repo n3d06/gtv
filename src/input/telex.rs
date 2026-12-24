@@ -26,6 +26,17 @@ const NUCLEI: &[&str] = &[
     "ui", "uo", "uu", "uy", "ye", "ieu", "oai", "oay", "oeo", "uay", "uoi", "uou", "uya", "uye", "uyu", "yeu",
 ];
 
+/// Vần đã có dấu mũ, móc: đứng cuối từ và đứng trước âm cuối.
+const OPEN_RIMES: &[&str] = &[
+    "a", "e", "ê", "i", "o", "ô", "ơ", "u", "ư", "y", "ai", "ao", "au", "âu", "ay", "ây", "eo", "êu", "ia", "iu",
+    "iêu", "yêu", "oa", "oe", "oi", "ôi", "ơi", "oai", "oay", "oeo", "ua", "ưa", "uê", "ui", "ưi", "ưu", "uy", "uơ",
+    "uôi", "ươi", "ươu", "uya", "uyu", "uây",
+];
+const CLOSED_RIMES: &[&str] = &[
+    "a", "ă", "â", "e", "ê", "i", "o", "ô", "ơ", "u", "ư", "y", "iê", "yê", "oa", "oă", "oe", "uâ", "uê", "uô", "ươ",
+    "uy", "uyê",
+];
+
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Mark {
     #[default]
@@ -57,12 +68,21 @@ pub struct Telex {
     pub vni: bool,
     /// Nhận f, j, w, z làm phụ âm đầu: fòng, jì.
     pub fjwz: bool,
+    /// Dấu mũ, móc, gạch chỉ nhận ngay sau chữ của nó; dấu thanh vẫn đặt được ở cuối từ.
+    pub strict_marks: bool,
+    /// Đặt dấu cả vào từ không đúng chính tả.
+    pub no_spell: bool,
+    /// Chỉ ghi lại từ, không đặt dấu.
+    pub literal: bool,
     ch: Vec<Ch>,
     tone: usize,
     dead: bool,
     prev: Vec<Ch>,
     prev_tone: usize,
     gap: u8,
+    /// Các phím đã gõ của từ; None khi đã xóa lùi giữa từ có dấu nên không biết phím nào còn.
+    raw: Option<String>,
+    prev_raw: Option<String>,
 }
 
 fn is_vowel(c: u8) -> bool {
@@ -102,7 +122,7 @@ fn diff(old: &[char], new: &[char]) -> Edit {
 
 impl Telex {
     pub fn new() -> Self {
-        Self::default()
+        Self { raw: Some(String::new()), ..Self::default() }
     }
 
     pub fn reset(&mut self) {
@@ -110,6 +130,54 @@ impl Telex {
         self.tone = 0;
         self.dead = false;
         self.gap = 0;
+        self.raw = Some(String::new());
+    }
+
+    /// Trả từ đang gõ về đúng các phím đã gõ; phần gõ tiếp của từ đó không đặt dấu nữa.
+    pub fn restore(&mut self) -> Option<Edit> {
+        if self.dead || self.ch.is_empty() {
+            return None;
+        }
+        let (old, new) = (self.render(), self.raw.as_ref()?.chars().collect::<Vec<_>>());
+        if old == new {
+            return None;
+        }
+        self.dead = true;
+        self.gap = 0;
+        Some(diff(&old, &new))
+    }
+
+    /// Từ có dấu mà không phải âm tiết tiếng Việt. Từ không dấu thì không tính: "pass" gõ "passs" là cố ý.
+    pub fn is_wrong(&self) -> bool {
+        !self.dead && !self.is_syllable() && !self.render().iter().all(char::is_ascii)
+    }
+
+    fn is_syllable(&self) -> bool {
+        let (ns, ne, valid) = self.parse();
+        // Không có nguyên âm: đ, đc, đt là viết tắt.
+        if ne == ns {
+            return true;
+        }
+        if !valid {
+            return false;
+        }
+        let rime: String =
+            self.ch[ns..ne].iter().filter_map(|x| vowel_index(x).and_then(|v| VOWELS[v].chars().next())).collect();
+        let end: String = self.ch[ne..].iter().map(|x| x.c as char).collect();
+        if end.is_empty() {
+            return self.ch.len() == 1 || OPEN_RIMES.contains(&rime.as_str());
+        }
+        if !CLOSED_RIMES.contains(&rime.as_str()) {
+            return false;
+        }
+        let gi = ns == 2 && self.ch[1].c == b'i'; // giếng: "iê" mất chữ i vào phụ âm đầu
+        let fits = match end.as_str() {
+            "ch" | "nh" => rime.ends_with(['a', 'ê', 'i', 'y']),
+            "c" | "ng" => gi || !matches!(rime.as_str(), "i" | "y" | "ê" | "uê" | "uy"),
+            _ => true,
+        };
+        let stop = matches!(end.as_str(), "c" | "ch" | "p" | "t");
+        fits && (!stop || matches!(self.tone, 1 | 5))
     }
 
     pub fn word(&self) -> Option<String> {
@@ -124,12 +192,14 @@ impl Telex {
         if !self.ch.is_empty() {
             std::mem::swap(&mut self.prev, &mut self.ch);
             self.prev_tone = self.tone;
+            self.prev_raw = self.raw.take();
             self.gap = 1;
         } else if self.gap > 0 {
             self.gap = if self.gap < MAX_GAP { self.gap + 1 } else { 0 };
         }
         self.ch.clear();
         self.tone = 0;
+        self.raw = Some(String::new());
     }
 
     fn parse(&self) -> (usize, usize, bool) {
@@ -255,7 +325,11 @@ impl Telex {
         if ne == self.ch.len() && ne - ns < 3 && in_set(self.ch[ns..ne].iter().map(|x| x.c).chain([c]), NUCLEI) {
             return false;
         }
-        (ns..ne).rev().find(|&i| self.ch[i].c == c).is_some_and(|i| self.circ_at(ns, i, c, up))
+        (ns..ne).rev().find(|&i| self.ch[i].c == c && self.near(i)).is_some_and(|i| self.circ_at(ns, i, c, up))
+    }
+
+    fn near(&self, i: usize) -> bool {
+        !self.strict_marks || i + 1 == self.ch.len()
     }
 
     fn w_target(&self, ns: usize, ne: usize) -> Option<usize> {
@@ -272,6 +346,9 @@ impl Telex {
             }
             self.ch.push(Ch { c: b'u', mark: Mark::Horn, up, from_w: true });
             return true;
+        }
+        if !self.near(ne - 1) {
+            return false;
         }
         if self.horn_pair(ns, ne, b'w', up) {
             return true;
@@ -293,6 +370,9 @@ impl Telex {
     }
 
     fn vni_key(&mut self, ns: usize, ne: usize, c: u8, up: bool) -> bool {
+        if matches!(c, b'6'..=b'8') && ne > ns && !self.near(ne - 1) {
+            return false;
+        }
         match c {
             b'0' => self.clear_tone(),
             b'6' => (ns..ne)
@@ -313,7 +393,7 @@ impl Telex {
 
     /// Như Unikey: did → đi.
     fn stroke(&mut self, c: u8, up: bool) -> bool {
-        self.ch.first().is_some_and(|x| x.c == b'd') && self.toggle_mark(0, Mark::Stroke, c, up)
+        self.near(0) && self.ch.first().is_some_and(|x| x.c == b'd') && self.toggle_mark(0, Mark::Stroke, c, up)
     }
 
     fn clear_tone(&mut self) -> bool {
@@ -324,7 +404,7 @@ impl Telex {
 
     fn apply(&mut self, c: u8, up: bool) -> bool {
         let (ns, ne, valid) = self.parse();
-        if !valid {
+        if self.literal || !valid && !self.no_spell {
             return false;
         }
         let tone = self.tone_of(c);
@@ -385,6 +465,9 @@ impl Telex {
             }
             self.append(c, up);
         }
+        if let Some(raw) = &mut self.raw {
+            raw.push(wc);
+        }
         let new = self.render();
         if new.len() == old.len() + 1 && new.starts_with(&old) && new[old.len()] == wc {
             return None;
@@ -403,6 +486,7 @@ impl Telex {
                 if self.gap == 0 {
                     self.ch.clone_from(&self.prev);
                     self.tone = self.prev_tone;
+                    self.raw.clone_from(&self.prev_raw);
                 }
             }
             return None;
@@ -419,6 +503,7 @@ impl Telex {
             self.tone = 0;
         }
         let new = self.render();
+        self.raw = new.iter().all(char::is_ascii).then(|| new.iter().collect());
         if new.len() + 1 == old.len() && old.starts_with(&new) {
             return None;
         }
@@ -697,12 +782,102 @@ mod tests {
         check(&[("fongf", "fongf"), ("zoo", "zoo")], Telex::new);
     }
 
-    fn fuzz(vni: bool) {
+    #[test]
+    fn strict_marks() {
+        check(
+            &[
+                ("vieetj", "việt"),
+                ("vietej", "vietej"),
+                ("ddi", "đi"),
+                ("did", "did"),
+                ("nguowif", "người"),
+                ("nguoiwf", "người"),
+                ("tangw", "tangw"),
+                ("aaa", "aa"),
+            ],
+            || Telex { strict_marks: true, ..Telex::new() },
+        );
+        check(&[("vie6t5", "việt"), ("viet65", "viet65"), ("d9i", "đi"), ("di9", "di9")], || Telex {
+            strict_marks: true,
+            vni: true,
+            ..Telex::new()
+        });
+    }
+
+    #[test]
+    fn no_spell() {
+        check(&[("blas", "blá"), ("vieetj", "việt")], || Telex { no_spell: true, ..Telex::new() });
+        check(&[("blas", "blas")], Telex::new);
+    }
+
+    #[test]
+    fn literal() {
+        check(&[("vieetj as dd", "vieetj as dd")], || Telex { literal: true, ..Telex::new() });
+    }
+
+    fn typed(keys: &str) -> Telex {
+        let mut t = Telex::new();
+        for k in keys.chars() {
+            if k == '<' {
+                t.backspace()
+            } else {
+                t.key(k)
+            };
+        }
+        t
+    }
+
+    #[test]
+    fn wrong_words() {
+        let right = "tieengs vieetj dduwowcj nguowif hoaf hoawcj quoocs quys quyeets gif gias gieengs giuwax khuyur \
+                     khuyeen huynhf ngoaif ngoeof thuowr thuowng ruwowuj khuya yeeus chuyeenj xoawn tuaans kieems \
+                     ddc ddt dd dduwa oongs EECHS beenhj thichs huych sachs muwu nghieeng quaan ginf \
+                     pass ass class windows uw aa huow eem khuaay quaay";
+        for w in right.split_whitespace() {
+            assert!(!typed(w).is_wrong(), "{w} -> {:?} là từ đúng", typed(w).word());
+        }
+        for w in ["data", "heet", "tiens", "user", "ings", "off", "aw "] {
+            let t = typed(w);
+            let wrong = !matches!(w, "off" | "aw ");
+            assert_eq!(t.is_wrong(), wrong, "{w} -> {:?}", t.word());
+        }
+    }
+
+    #[test]
+    fn restore() {
+        let undo = |keys: &str| {
+            let mut t = typed(keys);
+            let mut field = t.render();
+            if let Some(e) = t.restore() {
+                field.truncate(field.len() - e.backspaces);
+                field.extend(e.text.chars());
+            }
+            field.into_iter().collect::<String>()
+        };
+        assert_eq!(undo("Vieetj"), "Vieetj");
+        assert_eq!(undo("user"), "user");
+        assert_eq!(undo("ass"), "ass");
+        assert_eq!(undo("vieetj<"), "việ", "xóa giữa từ có dấu: không còn biết phím gốc");
+        assert_eq!(undo("as<as"), "as", "xóa hết dấu thì ghi lại từ đầu");
+        assert_eq!(undo("as <"), "as", "quay lại từ trước");
+        let mut t = typed("as");
+        t.restore();
+        assert_eq!(t.key('f'), None, "gõ tiếp không đặt dấu nữa");
+    }
+
+    #[test]
+    fn fuzz_no_spell() {
+        fuzz(Telex { no_spell: true, ..Telex::new() });
+        fuzz(Telex { no_spell: true, vni: true, strict_marks: true, ..Telex::new() });
+    }
+
+    fn fuzz(telex: Telex) {
+        let vni = telex.vni;
         let keys: Vec<char> =
             if vni { "aeiouydqgnhtcmpAEOUD0123456789<<< ." } else { "aeiouydwsfrxjzqgnhtcmpAEOUWDS<<< .1" }
                 .chars()
                 .collect();
-        let mut t = Telex { vni, ..Telex::new() };
+        let mut t = telex;
         let mut field = Vec::new();
         let mut rng = 12345u32;
         for step in 0..300_000 {
@@ -723,11 +898,11 @@ mod tests {
 
     #[test]
     fn fuzz_telex() {
-        fuzz(false);
+        fuzz(Telex::new());
     }
 
     #[test]
     fn fuzz_vni() {
-        fuzz(true);
+        fuzz(Telex { vni: true, ..Telex::new() });
     }
 }

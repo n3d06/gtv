@@ -7,7 +7,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use windows_sys::core::w;
 
-use crate::input::{emit, hook};
+use crate::input::engine::{OPT_CLIPBOARD, SETTINGS};
+use crate::input::{clip, emit, hook};
 use crate::log::log;
 use crate::ui::window::{set_text, text_of};
 
@@ -111,6 +112,26 @@ fn run_cases(wnd: HWND, ctl: HWND, name: &str, burst: bool) -> usize {
     fails
 }
 
+/// Gửi qua clipboard: chữ đúng, và nội dung clipboard của người dùng còn nguyên.
+fn check_clipboard(wnd: HWND, ctl: HWND) -> usize {
+    let Some(before) = clip::snapshot() else {
+        log!("bỏ qua clipboard: nội dung đang có không sao lưu được");
+        return 0;
+    };
+    SETTINGS.set_options(OPT_CLIPBOARD);
+    let mut fails = run_cases(wnd, ctl, "clipboard", false) + run_cases(wnd, ctl, "clipboard", true);
+    SETTINGS.set_options(0);
+    pump_for(1000);
+    let after = clip::snapshot().unwrap_or_default();
+    let lost: Vec<u32> = before.iter().filter(|x| !after.contains(x)).map(|x| x.0).collect();
+    if !lost.is_empty() || before.is_empty() && after.iter().any(|x| x.0 == 13) {
+        log!("SAI  clipboard bị đổi, mất định dạng {lost:?}");
+        fails += 1;
+    }
+    log!("clipboard: {} định dạng, còn nguyên {}", before.len(), before.len() - lost.len());
+    fails
+}
+
 fn check_pause(wnd: HWND, ctl: HWND) -> usize {
     hook::pause(true);
     pump_for(100);
@@ -173,6 +194,7 @@ pub fn run() -> i32 {
         for burst in [false, true] {
             fails += run_cases(wnd, edit, "EDIT", burst);
         }
+        fails += check_clipboard(wnd, edit);
         if rich.is_null() {
             log!("bỏ qua RichEdit: không tạo được control");
         } else {

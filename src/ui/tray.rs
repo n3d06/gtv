@@ -17,8 +17,8 @@ use windows_sys::core::{PCSTR, PCWSTR, w};
 
 use crate::data::{exclude, macros};
 use crate::input::engine::{
-    self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_MACRO, OPT_NO_EXCLUDE, OPT_SHOW_PANEL, SETTINGS, WM_GTV_FUNC,
-    WM_GTV_STATE,
+    self, FUNC_DEFAULT, OPT_AUTO_UPDATE, OPT_DEFAULT, OPT_MACRO, OPT_NO_EXCLUDE, OPT_SHOW_PANEL, RESTORE_DEFAULT,
+    SETTINGS, WM_GTV_FUNC, WM_GTV_STATE,
 };
 use crate::input::hook;
 use crate::sys::registry::{self, APP_KEY};
@@ -56,6 +56,7 @@ static NOTIFIED: Mutex<String> = Mutex::new(String::new());
 const HOTKEY: PCWSTR = w!("Hotkey");
 const SOUND_VALUE: PCWSTR = w!("Sound");
 const FUNC: PCWSTR = w!("FuncKeys");
+const RESTORE: PCWSTR = w!("RestoreKey");
 const OPTIONS: PCWSTR = w!("Options");
 const REOPEN_SETTINGS: PCWSTR = w!("ReopenSettings");
 
@@ -234,6 +235,7 @@ fn load_settings() {
     if let Some(hk) = registry::get_dword(APP_KEY, HOTKEY) {
         SETTINGS.set_hotkey(hk);
     }
+    SETTINGS.set_restore(registry::get_dword(APP_KEY, RESTORE).unwrap_or(RESTORE_DEFAULT));
     SETTINGS.set_func(registry::get_dword(APP_KEY, FUNC).unwrap_or(FUNC_DEFAULT));
     SOUND.store(registry::get_dword(APP_KEY, SOUND_VALUE).is_none_or(|v| v != 0), Relaxed);
     SETTINGS.set_options(registry::get_dword(APP_KEY, OPTIONS).unwrap_or(OPT_DEFAULT));
@@ -258,6 +260,11 @@ pub fn set_options(opts: u32) {
     SETTINGS.set_options(opts);
     registry::set_dword(APP_KEY, OPTIONS, SETTINGS.options());
     check_foreground(); // có thể vừa đổi mục loại trừ
+}
+
+pub fn set_restore(hk: u32) {
+    SETTINGS.set_restore(hk);
+    registry::set_dword(APP_KEY, RESTORE, hk);
 }
 
 pub fn set_func(v: u32) {

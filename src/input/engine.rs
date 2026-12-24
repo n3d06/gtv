@@ -4,8 +4,8 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
-use crate::input::emit::{KeyIn, Req};
-use crate::input::telex::Telex;
+use crate::input::emit::{Fix, KeyIn, Req};
+use crate::input::telex::{Edit, Telex};
 
 pub const WM_GTV_STATE: u32 = WM_APP + 2;
 /// wParam là số của phím chức năng: 1 là F1.
@@ -34,6 +34,8 @@ pub const fn hotkey(mods: u32, vk: u16) -> u32 {
 }
 
 pub const HOTKEY_DEFAULT: u32 = hotkey(HK_CTRL | HK_SHIFT, 0);
+/// Shift+Alt: phục hồi từ đang gõ. 0 là tắt.
+pub const RESTORE_DEFAULT: u32 = hotkey(HK_SHIFT | HK_ALT, 0);
 pub const HK_NAMES: [(u32, &str); 4] = [(HK_CTRL, "Ctrl"), (HK_SHIFT, "Shift"), (HK_ALT, "Alt"), (HK_WIN, "Win")];
 
 const fn func_bits(keys: &[u32]) -> u32 {
@@ -82,7 +84,14 @@ pub const OPT_SHOW_PANEL: u32 = 128;
 // Hai mục dưới mặc định bật, nên lưu bit tắt để cài đặt của bản cũ vẫn đúng.
 pub const OPT_NO_PAD: u32 = 256;
 pub const OPT_NO_EXCLUDE: u32 = 512;
-pub const OPT_ALL: u32 = 1023;
+pub const OPT_STRICT_MARKS: u32 = 1024;
+pub const OPT_NO_SPELL: u32 = 2048;
+pub const OPT_AUTO_CAP: u32 = 4096;
+pub const OPT_AUTO_RESTORE: u32 = 8192;
+pub const OPT_CLIPBOARD: u32 = 16384;
+pub const OPT_MACRO_OFF: u32 = 32768;
+pub const OPT_SELECT: u32 = 65536;
+pub const OPT_ALL: u32 = 131071;
 pub const OPT_DEFAULT: u32 = OPT_MACRO | OPT_AUTO_UPDATE;
 
 pub struct Settings {
@@ -90,6 +99,7 @@ pub struct Settings {
     hotkey: AtomicU32,
     options: AtomicU32,
     func: AtomicU32,
+    restore: AtomicU32,
 }
 
 pub static SETTINGS: Settings = Settings::new();
@@ -97,6 +107,10 @@ static NOTIFY: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut(
 
 pub fn set_notify(w: HWND) {
     NOTIFY.store(w, Relaxed);
+}
+
+pub fn notify_window() -> HWND {
+    NOTIFY.load(Relaxed)
 }
 
 fn notify(msg: u32, wp: usize) {
@@ -113,6 +127,7 @@ impl Settings {
             hotkey: AtomicU32::new(HOTKEY_DEFAULT),
             options: AtomicU32::new(0),
             func: AtomicU32::new(0),
+            restore: AtomicU32::new(0),
         }
     }
 
@@ -141,6 +156,15 @@ impl Settings {
         mods.chain(key_name(hk as u16)).collect::<Vec<_>>().join("+")
     }
 
+    /// Có thể là tổ hợp dở dang lúc đang chọn trong bảng điều khiển; bộ gõ chỉ dùng khi hợp lệ.
+    pub fn restore(&self) -> u32 {
+        self.restore.load(Relaxed)
+    }
+
+    pub fn set_restore(&self, hk: u32) {
+        self.restore.store(hk, Relaxed);
+    }
+
     pub fn func(&self) -> u32 {
         self.func.load(Relaxed)
     }
@@ -163,7 +187,7 @@ pub struct Window {
     /// Quyền thường không gửi được phím vào cửa sổ quyền admin (UIPI).
     pub blocked: bool,
     /// Thanh địa chỉ, ô có gợi ý bôi đen: Backspace đầu chỉ xóa phần bôi đen.
-    pub pad: bool,
+    pub fix: Fix,
     pub excluded: bool,
 }
 
@@ -185,13 +209,25 @@ pub struct Key {
     pub extended: bool,
 }
 
+/// Tự viết hoa: sau Enter thì ngay chữ kế, sau . ! ? thì phải có dấu cách (a.com không viết hoa).
+#[derive(Clone, Copy, PartialEq)]
+enum Cap {
+    No,
+    AfterSpace,
+    Next,
+}
+
 pub struct Engine<H> {
     pub host: H,
     s: &'static Settings,
     tx: Telex,
     fg: Option<HWND>,
     win: Window,
-    combo: bool,
+    /// Các phím bổ trợ HK_* vừa bấm cùng nhau, chưa kèm phím nào khác.
+    combo: u32,
+    /// Chờ nhả hết phím bổ trợ mới phục hồi từ: Backspace lúc còn giữ Ctrl, Alt là lệnh khác.
+    restore_due: bool,
+    cap: Cap,
     caps: bool,
     caps_down: bool,
     was_enabled: bool,
@@ -214,6 +250,21 @@ fn hk_mods(mods: u32) -> u32 {
         .into_iter()
         .filter(|&(m, _)| mods & m != 0)
         .fold(0, |acc, (_, hk)| acc | hk)
+}
+
+fn mods_after_up(mods: u32, vk: u16) -> u32 {
+    let bit = match vk {
+        VK_LSHIFT => LSHIFT,
+        VK_RSHIFT => RSHIFT,
+        VK_LCONTROL => LCTRL,
+        VK_RCONTROL => RCTRL,
+        VK_LMENU => LALT,
+        VK_RMENU => RALT,
+        VK_LWIN => LWIN,
+        VK_RWIN => RWIN,
+        _ => 0,
+    };
+    mods & !bit
 }
 
 fn is_modifier(vk: u16) -> bool {
@@ -247,7 +298,9 @@ impl<H: Host> Engine<H> {
             tx: Telex::new(),
             fg: None,
             win: Window::default(),
-            combo: false,
+            combo: 0,
+            restore_due: false,
+            cap: Cap::No,
             caps,
             caps_down: false,
             was_enabled: s.enabled(),
@@ -258,14 +311,17 @@ impl<H: Host> Engine<H> {
 
     pub fn mouse_click(&mut self) {
         self.mouse_reset = true;
-        self.combo = false; // Ctrl+Shift+click (chọn, kéo) không phải phím tắt
+        self.cap = Cap::No;
+        self.combo = 0; // Ctrl+Shift+click (chọn, kéo) không phải phím tắt
     }
 
     pub fn resume(&mut self) {
         self.caps = self.host.caps_lock();
         self.caps_down = false;
         self.fg = None;
-        self.combo = false;
+        self.combo = 0;
+        self.restore_due = false;
+        self.cap = Cap::No;
         self.mouse_reset = true;
     }
 
@@ -282,22 +338,66 @@ impl<H: Host> Engine<H> {
     }
 
     fn track_mod_hotkey(&mut self, k: Key, mods: u32) {
-        let hk = self.s.hotkey();
-        if hk & 0xFFFF != 0 {
-            return;
-        }
         let bit = hk_bit(k.vk);
         if !k.up {
-            self.combo = bit != 0 && hk_mods(mods) | bit == hk >> 16;
-        } else if bit != 0 && self.combo {
-            self.combo = false;
-            self.toggle();
+            self.combo = if bit != 0 { hk_mods(mods) | bit } else { 0 };
+        } else if bit != 0 {
+            let hk = std::mem::take(&mut self.combo) << 16;
+            if hk == self.s.hotkey() {
+                self.toggle();
+            } else if hk == self.s.restore() && hotkey_valid(hk) {
+                self.restore_due = true;
+            }
         }
     }
 
-    fn is_key_hotkey(&self, vk: u16, mods: u32) -> bool {
-        let hk = self.s.hotkey();
+    fn is_key_hotkey(hk: u32, vk: u16, mods: u32) -> bool {
         hk & 0xFFFF != 0 && vk as u32 == hk & 0xFFFF && hk_mods(mods) == hk >> 16
+    }
+
+    /// Phím bổ trợ cuối cùng vừa nhả: phát lại lần nhả rồi mới sửa từ, để đúng thứ tự.
+    fn restore_word(&mut self, k: Key) -> bool {
+        if std::mem::take(&mut self.mouse_reset) {
+            self.tx.reset();
+        }
+        let Some(e) = self.tx.restore() else {
+            return false;
+        };
+        if hk_bit(k.vk) & (HK_ALT | HK_WIN) != 0 {
+            self.mask_alt_win();
+        }
+        let sent = self.host.push(Req { key: Some(Self::key_in(k)), ..Req::default() });
+        self.host.push(Req { backspaces: e.backspaces, text: e.text, key: None, fix: self.fix(e.backspaces) });
+        sent
+    }
+
+    fn fix(&self, backspaces: usize) -> Fix {
+        if backspaces > 0 { self.win.fix } else { Fix::None }
+    }
+
+    /// Từ vừa gõ xong sai chính tả thì trả về các phím đã gõ, kèm phím kết thúc từ.
+    fn restore_wrong(&mut self, k: Key) -> bool {
+        let opts = self.s.options();
+        if opts & OPT_AUTO_RESTORE == 0 || opts & OPT_NO_SPELL != 0 || !ends_macro(k.vk) || !self.tx.is_wrong() {
+            return false;
+        }
+        let Some(e) = self.tx.restore() else {
+            return false;
+        };
+        let fix = self.fix(e.backspaces);
+        let sent = self.host.push(Req { backspaces: e.backspaces, text: e.text, key: Some(Self::key_in(k)), fix });
+        self.tx.reset();
+        sent
+    }
+
+    /// Trạng thái tự viết hoa sau phím này (không phải chữ cái).
+    fn next_cap(&self, vk: u16, shift: bool) -> Cap {
+        match (vk, shift) {
+            (VK_RETURN, _) => Cap::Next,
+            (VK_OEM_PERIOD, false) | (VK_1 | VK_OEM_2, true) => Cap::AfterSpace,
+            (VK_SPACE, _) if self.cap != Cap::No => Cap::Next,
+            _ => Cap::No,
+        }
     }
 
     /// Số của phím chức năng (F1 là 1); dấu cách tính như F12.
@@ -334,7 +434,7 @@ impl<H: Host> Engine<H> {
         let Some(text) = self.host.expand(&word) else {
             return false;
         };
-        let req = Req { backspaces: word.chars().count(), text, key: Some(Self::key_in(k)), pad: self.win.pad };
+        let req = Req { backspaces: word.chars().count(), text, key: Some(Self::key_in(k)), fix: self.win.fix };
         if !self.host.push(req) {
             return false;
         }
@@ -347,7 +447,9 @@ impl<H: Host> Engine<H> {
             self.fg = Some(fg);
             self.win = self.host.window(fg);
             self.tx.reset();
-            self.combo = false;
+            self.combo = 0;
+            self.restore_due = false;
+            self.cap = Cap::No;
         }
         if !self.win.excluded {
             self.track_mod_hotkey(k, mods);
@@ -362,12 +464,33 @@ impl<H: Host> Engine<H> {
                 *s = false;
                 return true;
             }
+            if self.restore_due && hk_bit(vk) != 0 && mods_after_up(mods, vk) == 0 {
+                self.restore_due = false;
+                if self.restore_word(k) {
+                    return true;
+                }
+            }
             return self.replay_if_pending(k);
         }
         if let Some(s) = self.swallowed.get_mut(vk as usize) {
             *s = false; // lần nhả trước có thể đã bị mất
         }
-        if !self.win.excluded && self.is_key_hotkey(vk, mods) {
+        if !is_modifier(vk) {
+            self.restore_due = false;
+        }
+        let restore = self.s.restore();
+        if !self.win.excluded
+            && hotkey_valid(restore)
+            && restore != self.s.hotkey()
+            && Self::is_key_hotkey(restore, vk, mods)
+        {
+            self.restore_due = true;
+            if (restore >> 16) & (HK_ALT | HK_WIN) != 0 {
+                self.mask_alt_win();
+            }
+            return self.swallow(vk);
+        }
+        if !self.win.excluded && Self::is_key_hotkey(self.s.hotkey(), vk, mods) {
             self.toggle();
             if (self.s.hotkey() >> 16) & (HK_ALT | HK_WIN) != 0 {
                 self.mask_alt_win();
@@ -402,9 +525,17 @@ impl<H: Host> Engine<H> {
         self.tx.w_alone = opts & OPT_W_ALONE != 0;
         self.tx.vni = opts & OPT_VNI != 0;
         self.tx.fjwz = opts & OPT_FJWZ != 0;
+        self.tx.strict_marks = opts & OPT_STRICT_MARKS != 0;
+        self.tx.no_spell = opts & OPT_NO_SPELL != 0;
+        // Tắt tiếng Việt mà vẫn gõ tắt: chỉ ghi lại từ để tra bảng gõ tắt.
+        self.tx.literal = !enabled;
+        let active = enabled || opts & (OPT_MACRO | OPT_MACRO_OFF) == OPT_MACRO | OPT_MACRO_OFF;
 
         let shift = mods & SHIFT != 0;
-        let edit = if !enabled || self.win.blocked || self.win.excluded || mods & (CTRL | ALT | WIN) != 0 {
+        let typing = active && !self.win.blocked && !self.win.excluded && mods & (CTRL | ALT | WIN) == 0;
+        let cap = if typing && enabled && opts & OPT_AUTO_CAP != 0 { self.next_cap(vk, shift) } else { Cap::No };
+        let cap = std::mem::replace(&mut self.cap, cap);
+        let edit = if !typing {
             self.tx.reset();
             None
         } else if vk == VK_BACK {
@@ -415,10 +546,16 @@ impl<H: Host> Engine<H> {
                 self.caps = self.host.caps_lock();
             }
             let c = vk as u8 as char;
-            self.tx.key(if shift ^ self.caps { c } else { c.to_ascii_lowercase() })
+            if shift ^ self.caps {
+                self.tx.key(c)
+            } else if cap == Cap::Next {
+                self.tx.key(c).or(Some(Edit { backspaces: 0, text: c.into() }))
+            } else {
+                self.tx.key(c.to_ascii_lowercase())
+            }
         } else if self.tx.vni && (VK_0..=VK_9).contains(&vk) && !shift && self.host.types_ascii(vk, fg) {
             self.tx.key(vk as u8 as char)
-        } else if self.expand_macro(k) {
+        } else if self.expand_macro(k) || self.restore_wrong(k) {
             return true;
         } else if inserts_one_char(vk) {
             self.tx.break_word();
@@ -431,8 +568,8 @@ impl<H: Host> Engine<H> {
         let Some(e) = edit else {
             return self.replay_if_pending(k);
         };
-        let pad = self.win.pad && e.backspaces > 0;
-        if self.host.push(Req { backspaces: e.backspaces, text: e.text, key: None, pad }) {
+        let fix = self.fix(e.backspaces);
+        if self.host.push(Req { backspaces: e.backspaces, text: e.text, key: None, fix }) {
             return self.swallow(vk);
         }
         self.tx.reset(); // hàng đợi đầy: bỏ từ đang gõ, cho phím gốc đi qua
@@ -801,6 +938,93 @@ mod tests {
         assert_eq!(s.hotkey_name(), "Ctrl+Shift");
         s.set_hotkey(hotkey(HK_CTRL | HK_ALT, VK_SPACE));
         assert_eq!(s.hotkey_name(), "Ctrl+Alt+Space");
+    }
+
+    #[test]
+    fn auto_cap() {
+        let mut t = T::new();
+        t.opts(OPT_AUTO_CAP);
+        check(
+            &mut t,
+            &[("ddi. ddaau. a b", "đi. Đâu. A b"), ("a.com", "a.com"), ("a.  as", "a.  Á"), ("a. <b", "a.b")],
+        );
+        assert_eq!(t.fresh().tap(VK_RETURN).typ("vieetj nam").field(), "Việt nam");
+        t.fresh().typ("a").hold(VK_LSHIFT, |t| {
+            t.tap(VK_OEM_2);
+        });
+        assert_eq!(t.typ(" b").field(), "a B", "sau dấu ?");
+        t.fresh().typ("a. ").0.mouse_click();
+        assert_eq!(t.typ("b").field(), "a. b", "click chuột thì thôi");
+        t.opts(0);
+        check(&mut t, &[("a. b", "a. b")]);
+    }
+
+    #[test]
+    fn auto_restore() {
+        let mut t = T::new();
+        t.opts(OPT_AUTO_RESTORE);
+        check(
+            &mut t,
+            &[
+                ("user data ", "user data "),
+                ("tieengs vieetj.", "tiếng việt."),
+                ("user", "ủe"),
+                ("user.as", "user.á"),
+                ("ddc ", "đc "),
+                ("ass ", "as "),
+            ],
+        );
+        t.opts(OPT_AUTO_RESTORE | OPT_NO_SPELL);
+        check(&mut t, &[("heet ", "hêt ")]);
+        t.opts(0);
+        check(&mut t, &[("heet ", "hêt ")]);
+    }
+
+    #[test]
+    fn restore_hotkey() {
+        let mut t = T::new();
+        t.0.s.set_restore(RESTORE_DEFAULT);
+        let alt_shift = |t: &mut T| {
+            t.hold(VK_LMENU, |t| {
+                t.tap(VK_LSHIFT);
+            });
+        };
+        t.fresh().typ("vieetj");
+        alt_shift(&mut t);
+        assert_eq!(t.field(), "vieetj");
+        assert_eq!(t.typ("s as").field(), "vieetjs á", "hết từ thì gõ dấu lại");
+        assert_eq!(t.0.host.mods, 0);
+        t.fresh().typ("as ");
+        alt_shift(&mut t);
+        assert_eq!(t.field(), "á ", "không có từ đang gõ thì không làm gì");
+        assert!(t.enabled());
+        t.fresh().typ("as");
+        t.hold(VK_LMENU, |t| {
+            t.tap(VK_LSHIFT).tap(VK_F);
+        });
+        assert_eq!(t.field(), "á", "bấm thêm phím khác thì thôi");
+
+        t.0.s.set_restore(hotkey(HK_CTRL, VK_SPACE));
+        t.fresh().typ("as").hold(VK_LCONTROL, |t| {
+            t.tap(VK_SPACE);
+            assert_eq!(t.field(), "á", "còn giữ Ctrl thì chưa xóa");
+        });
+        assert_eq!(t.field(), "as");
+        t.0.s.set_restore(hotkey(HK_SHIFT, 0));
+        t.fresh().typ("as").tap(VK_LSHIFT);
+        assert_eq!(t.field(), "á", "tổ hợp dở dang không có tác dụng");
+    }
+
+    #[test]
+    fn macros_when_off() {
+        let mut t = T::new();
+        t.0.s.toggle();
+        t.opts(OPT_MACRO | OPT_MACRO_OFF);
+        check(&mut t, &[("ko as ", "không as "), ("a. b", "a. b")]);
+        t.opts(OPT_MACRO);
+        check(&mut t, &[("ko ", "ko ")]);
+        t.opts(OPT_MACRO_OFF);
+        check(&mut t, &[("ko ", "ko ")]);
     }
 
     #[test]

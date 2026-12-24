@@ -38,6 +38,11 @@ const ID_TAB: i32 = 21;
 const ID_NEW_STYLE: i32 = 100;
 const ID_FREE_MARK: i32 = 101;
 const ID_FJWZ: i32 = 102;
+const ID_AUTO_CAP: i32 = 103;
+const ID_CLIPBOARD: i32 = 104;
+const ID_AUTO_RESTORE: i32 = 106;
+const ID_SELECT: i32 = 108;
+const ID_MACRO_OFF: i32 = 112;
 const ID_SPELL: i32 = 105;
 const ID_US_ONLY: i32 = 107;
 const ID_PAD: i32 = 109;
@@ -45,6 +50,8 @@ const ID_MACRO: i32 = 110;
 const ID_MACROS: i32 = 111;
 const ID_HK_MOD: i32 = 200;
 const ID_HK_KEY: i32 = 204;
+const ID_RESTORE_KEY: i32 = 208;
+const ID_RESTORE_MOD: i32 = 214;
 const ID_FUNC_MOD: i32 = 210;
 const ID_FUNC: i32 = 220; // ID_FUNC + 1 là F1
 const ID_FUNC_CHARSET: i32 = 240;
@@ -95,18 +102,18 @@ static CTLS: [Ctl; 69] = [
     ctl(Class::Button, "Hệ thống", TAB, ID_TAB + 2, [211, 122, 97, 34]),
     // Cơ bản
     check("Đặt dấu oà, uý (thay vì òa, úy)", ID_NEW_STYLE, 38, 170, 255),
-    off("Đặt dấu tự do", ID_FREE_MARK, 38, 207, 255),
+    check("Đặt dấu tự do", ID_FREE_MARK, 38, 207, 255),
     check("Cho phép 'f j w z' làm phụ âm", ID_FJWZ, 38, 244, 255),
-    off("Tự động viết hoa sau \"Enter . ! ?\"", 103, 38, 281, 255),
-    off("Sử dụng Clipboard để gửi phím", 104, 38, 318, 255),
-    off("Bật kiểm tra chính tả", ID_SPELL, 303, 170, 270),
-    off("Tự động khôi phục phím với từ sai", 106, 303, 207, 270),
+    check("Tự động viết hoa sau \"Enter . ! ?\"", ID_AUTO_CAP, 38, 281, 255),
+    check("Sử dụng Clipboard để gửi phím", ID_CLIPBOARD, 38, 318, 255),
+    check("Bật kiểm tra chính tả", ID_SPELL, 303, 170, 270),
+    check("Tự động khôi phục phím với từ sai", ID_AUTO_RESTORE, 303, 207, 270),
     check("Tắt TV khi Layout bàn phím khác US", ID_US_ONLY, 303, 244, 270),
-    off("Sửa lỗi dấu của Gợi ý 1", 108, 303, 281, 270),
+    check("Sửa lỗi dấu của Gợi ý 1", ID_SELECT, 303, 281, 270),
     check("Sửa lỗi dấu của Gợi ý 2", ID_PAD, 303, 318, 270),
     check("Cho phép gõ tắt", ID_MACRO, 32, 364, 126),
     push("Bảng gõ tắt", ID_MACROS, [159, 360, 96, 29]),
-    off("Vẫn cho phép gõ tắt khi tắt gõ Tiếng Việt", 112, 277, 364, 294),
+    check("Vẫn cho phép gõ tắt khi tắt gõ Tiếng Việt", ID_MACRO_OFF, 277, 364, 294),
     // Phím tắt
     ctl(Class::Static, "Phím chuyển E/V", SS_RIGHT | SS_CENTERIMAGE | WS_GROUP, 206, [60, 172, 146, 22]),
     check("Ctrl", ID_HK_MOD, 216, 172, 50),
@@ -115,11 +122,11 @@ static CTLS: [Ctl; 69] = [
     check("Win", ID_HK_MOD + 3, 378, 172, 50),
     ctl(Class::Edit, "", ES_CENTER as u32 | WS_BORDER | GROUP, ID_HK_KEY, [438, 170, 60, 26]),
     ctl(Class::Static, "Phím phục hồi từ", SS_RIGHT | SS_CENTERIMAGE | WS_GROUP, 207, [60, 202, 146, 22]),
-    off("Ctrl", 214, 216, 202, 50),
-    off("Shift", 215, 268, 202, 58),
-    off("Alt", 216, 329, 202, 44),
-    off("Win", 217, 378, 202, 50),
-    ctl(Class::Edit, "", ES_CENTER as u32 | WS_BORDER | GROUP | OFF, 208, [438, 200, 60, 26]),
+    check("Ctrl", ID_RESTORE_MOD, 216, 202, 50),
+    check("Shift", ID_RESTORE_MOD + 1, 268, 202, 58),
+    check("Alt", ID_RESTORE_MOD + 2, 329, 202, 44),
+    check("Win", ID_RESTORE_MOD + 3, 378, 202, 50),
+    ctl(Class::Edit, "", ES_CENTER as u32 | WS_BORDER | GROUP, ID_RESTORE_KEY, [438, 200, 60, 26]),
     check("Ctrl", ID_FUNC_MOD, 35, 235, 48),
     check("Shift", ID_FUNC_MOD + 1, 83, 235, 57),
     check("Alt", ID_FUNC_MOD + 2, 141, 235, 43),
@@ -193,7 +200,14 @@ fn refresh_update() {
 }
 
 /// (mục, bit tùy chọn, bật mục là bật bit)
-const OPTS: [(i32, u32, bool); 8] = [
+const OPTS: [(i32, u32, bool); 15] = [
+    (ID_FREE_MARK, OPT_STRICT_MARKS, false),
+    (ID_SPELL, OPT_NO_SPELL, false),
+    (ID_AUTO_CAP, OPT_AUTO_CAP, true),
+    (ID_AUTO_RESTORE, OPT_AUTO_RESTORE, true),
+    (ID_CLIPBOARD, OPT_CLIPBOARD, true),
+    (ID_MACRO_OFF, OPT_MACRO_OFF, true),
+    (ID_SELECT, OPT_SELECT, true),
     (ID_NEW_STYLE, OPT_OLD_STYLE, false),
     (ID_FJWZ, OPT_FJWZ, true),
     (ID_US_ONLY, OPT_US_ONLY, true),
@@ -219,18 +233,22 @@ pub fn refresh() {
     for (id, bit, on) in OPTS {
         set_check(id, (opts & bit != 0) == on);
     }
-    for id in [ID_FREE_MARK, ID_SPELL, ID_VIETNAMESE, ID_SEND_KEYS, ID_METRO] {
+    for id in [ID_VIETNAMESE, ID_SEND_KEYS, ID_METRO] {
         set_check(id, true);
     }
+    WIN.enable(ID_AUTO_RESTORE, opts & OPT_NO_SPELL == 0);
+    WIN.enable(ID_MACRO_OFF, opts & OPT_MACRO != 0);
     let method = if opts & OPT_VNI != 0 { 2 } else { (opts & OPT_W_ALONE != 0) as usize };
     window::send(WIN.item(ID_METHOD), CB_SETCURSEL, method, 0);
 
-    let (hk, func) = (SETTINGS.hotkey(), SETTINGS.func());
+    let (hk, restore, func) = (SETTINGS.hotkey(), SETTINGS.restore(), SETTINGS.func());
     for i in 0..4 {
         set_check(ID_HK_MOD + i, hk >> 16 & 1 << i != 0);
+        set_check(ID_RESTORE_MOD + i, restore >> 16 & 1 << i != 0);
         set_check(ID_FUNC_MOD + i, func >> 16 & 1 << i != 0);
     }
     WIN.set_item_text(ID_HK_KEY, &engine::key_name(hk as u16).unwrap_or_default());
+    WIN.set_item_text(ID_RESTORE_KEY, &engine::key_name(restore as u16).unwrap_or_default());
     for i in (0..12).filter(|i| FUNC_KEYS >> i & 1 != 0) {
         set_check(ID_FUNC + 1 + i, func >> i & 1 != 0);
     }
@@ -419,7 +437,7 @@ fn draw_item(cd: &NMCUSTOMDRAW) -> LRESULT {
 
 /// Tổ hợp không dùng được (chỉ một phím bổ trợ) thì giữ tổ hợp cũ.
 fn change_hotkey(hk: u32) {
-    if engine::hotkey_valid(hk) {
+    if engine::hotkey_valid(hk) && hk != SETTINGS.restore() {
         tray::set_hotkey(hk);
     } else {
         unsafe { MessageBeep(MB_ICONWARNING) };
@@ -427,16 +445,28 @@ fn change_hotkey(hk: u32) {
     refresh();
 }
 
-/// Ô phím chuyển: bấm phím nào nhận phím đó, Backspace để bỏ.
-extern "system" fn key_box_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+/// Nhận cả tổ hợp dở dang để bỏ tick hết là tắt; trùng phím chuyển thì không.
+fn change_restore(hk: u32) {
+    if hk == SETTINGS.hotkey() {
+        unsafe { MessageBeep(MB_ICONWARNING) };
+    } else {
+        tray::set_restore(hk);
+    }
+    refresh();
+}
+
+/// Ô phím chuyển, phím phục hồi: bấm phím nào nhận phím đó, Backspace để bỏ.
+extern "system" fn key_box_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, restore: usize) -> LRESULT {
     match msg {
         WM_KEYDOWN => {
             let vk = wp as u16;
-            let mods = SETTINGS.hotkey() & 0xFFFF_0000;
+            let (now, change): (u32, fn(u32)) =
+                if restore != 0 { (SETTINGS.restore(), change_restore) } else { (SETTINGS.hotkey(), change_hotkey) };
+            let mods = now & 0xFFFF_0000;
             if vk == VK_BACK || vk == VK_DELETE {
-                change_hotkey(mods);
+                change(mods);
             } else if engine::key_name(vk).is_some() {
-                change_hotkey(mods | vk as u32);
+                change(mods | vk as u32);
             } else {
                 return unsafe { DefSubclassProc(h, msg, wp, lp) };
             }
@@ -458,7 +488,9 @@ fn fill_boxes() {
     for id in [ID_CHARSET, ID_FUNC_CHARSET] {
         window::send(WIN.item(id), CB_SETCURSEL, 0, 0);
     }
-    unsafe { SetWindowSubclass(WIN.item(ID_HK_KEY), Some(key_box_proc), 1, 0) };
+    for (id, restore) in [(ID_HK_KEY, 0), (ID_RESTORE_KEY, 1)] {
+        unsafe { SetWindowSubclass(WIN.item(id), Some(key_box_proc), 1, restore) };
+    }
 }
 
 fn on_command(id: i32) {
@@ -477,12 +509,14 @@ fn on_command(id: i32) {
         ID_UPDATE => return tray::check_update(),
         ID_TAB..=23 => return show_tab((id - ID_TAB) as usize),
         ID_HK_MOD..=203 => return change_hotkey(SETTINGS.hotkey() ^ 1 << (id - ID_HK_MOD + 16)),
+        ID_RESTORE_MOD..=217 => return change_restore(SETTINGS.restore() ^ 1 << (id - ID_RESTORE_MOD + 16)),
         ID_FUNC_MOD..=213 => tray::set_func(SETTINGS.func() ^ 1 << (id - ID_FUNC_MOD + 16)),
         221..=232 => tray::set_func(SETTINGS.func() ^ 1 << (id - ID_FUNC - 1)),
         ID_SOUND => tray::set_sound(!tray::sound()),
         ID_AUTOSTART => autostart::set(!autostart::enabled()),
         ID_DEFAULT => {
             tray::set_hotkey(HOTKEY_DEFAULT);
+            tray::set_restore(RESTORE_DEFAULT);
             tray::set_func(FUNC_DEFAULT);
             tray::set_options(OPT_DEFAULT);
             tray::set_sound(true);

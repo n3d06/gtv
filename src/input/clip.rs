@@ -1,0 +1,165 @@
+//! Gửi chữ qua clipboard: mượn clipboard, dán, rồi trả lại nội dung cũ của người dùng.
+
+use std::thread::sleep;
+use std::time::Duration;
+
+use windows_sys::Win32::Foundation::GlobalFree;
+use windows_sys::Win32::System::DataExchange::*;
+use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows_sys::core::w;
+
+use crate::input::engine;
+use crate::sys::wide;
+
+const CF_BITMAP: u32 = 2;
+const CF_DIB: u32 = 8;
+const CF_PALETTE: u32 = 9;
+const CF_UNICODETEXT: u32 = 13;
+const CF_DIBV5: u32 = 17;
+const MAX_BYTES: usize = 4 << 20;
+
+pub type Formats = Vec<(u32, Vec<u8>)>;
+
+/// Nội dung đang giữ hộ, và số thứ tự clipboard ngay sau lần mình ghi.
+#[derive(Default)]
+pub struct Clip {
+    saved: Option<(Formats, u32)>,
+}
+
+struct Open;
+
+impl Open {
+    fn new() -> Option<Self> {
+        for _ in 0..5 {
+            if unsafe { OpenClipboard(engine::notify_window()) } != 0 {
+                return Some(Self);
+            }
+            sleep(Duration::from_millis(5)); // app khác đang mở clipboard
+        }
+        None
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        unsafe { CloseClipboard() };
+    }
+}
+
+fn is_ole(format: u32) -> bool {
+    let mut buf = [0u16; 32];
+    let n = unsafe { GetClipboardFormatNameW(format, buf.as_mut_ptr(), buf.len() as i32) }.max(0) as usize;
+    matches!(String::from_utf16_lossy(&buf[..n]).as_str(), "DataObject" | "Ole Private Data")
+}
+
+/// None nếu có định dạng không chép lại được (metafile của Office, dữ liệu quá lớn): khi đó không được đụng vào.
+fn read_all(_: &Open) -> Option<Formats> {
+    let mut all = Formats::new();
+    let (mut format, mut total, mut dib, mut bitmap) = (0, 0, false, false);
+    loop {
+        format = unsafe { EnumClipboardFormats(format) };
+        match format {
+            0 => break,
+            CF_BITMAP | CF_PALETTE => {
+                bitmap = true;
+                continue; // Windows tự tạo lại từ CF_DIB
+            }
+            3 | 14 | 0x80..=0x8E | 0x200..=0x3FF => return None,
+            _ if format >= 0xC000 && is_ole(format) => continue,
+            _ => {}
+        }
+        dib |= format == CF_DIB || format == CF_DIBV5;
+        unsafe {
+            let h = GetClipboardData(format);
+            if h.is_null() {
+                return None;
+            }
+            let size = GlobalSize(h);
+            total += size;
+            let p = GlobalLock(h);
+            if p.is_null() || total > MAX_BYTES {
+                GlobalUnlock(h);
+                return None;
+            }
+            all.push((format, std::slice::from_raw_parts(p as *const u8, size).to_vec()));
+            GlobalUnlock(h);
+        }
+    }
+    (dib || !bitmap).then_some(all)
+}
+
+fn put(format: u32, data: &[u8]) -> bool {
+    unsafe {
+        let h = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1));
+        if h.is_null() {
+            return false;
+        }
+        let p = GlobalLock(h) as *mut u8;
+        let ok = !p.is_null() && {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
+            GlobalUnlock(h);
+            !SetClipboardData(format, h).is_null()
+        };
+        if !ok {
+            GlobalFree(h);
+        }
+        ok
+    }
+}
+
+/// Ghi đè clipboard, dặn lịch sử clipboard (Win+V) và trình theo dõi bỏ qua.
+fn write_all(_: &Open, all: &[(u32, Vec<u8>)]) -> bool {
+    unsafe { EmptyClipboard() };
+    let ok = all.iter().fold(true, |ok, (f, d)| put(*f, d) && ok);
+    if !all.is_empty() {
+        for name in [w!("CanIncludeInClipboardHistory"), w!("ExcludeClipboardContentFromMonitorProcessing")] {
+            put(unsafe { RegisterClipboardFormatW(name) }, &[0; 4]);
+        }
+    }
+    ok
+}
+
+impl Clip {
+    pub fn borrowed(&self) -> bool {
+        self.saved.is_some()
+    }
+
+    pub fn set(&mut self, text: &str) -> bool {
+        let Some(open) = Open::new() else { return false };
+        // Người dùng vừa sao chép thứ khác thì giữ thứ mới đó, không phải thứ cũ.
+        let old = match self.saved.take() {
+            Some((old, seq)) if seq == unsafe { GetClipboardSequenceNumber() } => old,
+            _ => match read_all(&open) {
+                Some(all) => all,
+                None => return false,
+            },
+        };
+        let data = wide(text).iter().flat_map(|u| u.to_le_bytes()).collect();
+        let ok = write_all(&open, &[(CF_UNICODETEXT, data)]);
+        if !ok {
+            write_all(&open, &old);
+            return false;
+        }
+        drop(open);
+        self.saved = Some((old, unsafe { GetClipboardSequenceNumber() }));
+        true
+    }
+
+    pub fn give_back(&mut self) {
+        let Some((old, seq)) = self.saved.take() else { return };
+        if seq != unsafe { GetClipboardSequenceNumber() } {
+            return;
+        }
+        match Open::new() {
+            Some(open) => {
+                write_all(&open, &old);
+            }
+            None => self.saved = Some((old, seq)), // thử lại ở nhịp sau
+        }
+    }
+}
+
+/// Mọi định dạng đang có trong clipboard, để selftest so trước và sau.
+pub fn snapshot() -> Option<Formats> {
+    read_all(&Open::new()?)
+}

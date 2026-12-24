@@ -1,20 +1,28 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::thread;
+use std::time::Duration;
 
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput,
-    VK_BACK,
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VK_BACK, VK_INSERT, VK_LEFT, VK_LSHIFT, VK_SHIFT,
 };
+
+use crate::input::clip::Clip;
+use crate::input::engine::{OPT_CLIPBOARD, SETTINGS};
 
 pub const MAGIC: usize = 0x4754_5621;
 pub const MAGIC_END: usize = 0x4754_5622;
 
 /// Thanh địa chỉ không bỏ qua dấu cách, và URL không có dấu cách.
 const PAD: u16 = b' ' as u16;
+
+/// Chờ app dán xong mới ghi chữ kế vào clipboard.
+const PASTE_WAIT: Duration = Duration::from_millis(30);
+const CLIP_HOLD: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy)]
 pub struct KeyIn {
@@ -23,12 +31,23 @@ pub struct KeyIn {
     pub flags: KEYBD_EVENT_FLAGS,
 }
 
+/// Ô có gợi ý bôi đen: Backspace đầu chỉ xóa phần bôi đen.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Fix {
+    #[default]
+    None,
+    /// Gõ thêm dấu cách để bỏ gợi ý rồi xóa thêm một chữ.
+    Pad,
+    /// Shift+Trái để bôi đen thêm chữ cuối, Backspace đầu xóa cả gợi ý lẫn chữ đó.
+    Select,
+}
+
 #[derive(Default)]
 pub struct Req {
     pub backspaces: usize,
     pub text: String,
     pub key: Option<KeyIn>,
-    pub pad: bool,
+    pub fix: Fix,
 }
 
 static QUEUE: OnceLock<SyncSender<Req>> = OnceLock::new();
@@ -43,8 +62,19 @@ pub fn start() -> bool {
 
 fn run(rx: Receiver<Req>) {
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) };
-    for r in rx {
-        send(&r);
+    let mut clip = Clip::default();
+    loop {
+        // Trả lại clipboard khi đã ngừng gõ: app dán có thể đọc clipboard trễ.
+        let r = if clip.borrowed() {
+            rx.recv_timeout(CLIP_HOLD)
+        } else {
+            rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        match r {
+            Ok(r) => send(&r, &mut clip),
+            Err(RecvTimeoutError::Timeout) => clip.give_back(),
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
     }
 }
 
@@ -60,16 +90,40 @@ fn tap(ins: &mut Vec<INPUT>, vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) {
     ins.push(input(vk, scan, flags | KEYEVENTF_KEYUP));
 }
 
-fn send(r: &Req) {
-    let mut ins = Vec::new();
-    if r.pad {
-        tap(&mut ins, 0, PAD, KEYEVENTF_UNICODE);
+/// Dán bằng Shift+Insert: cửa sổ dòng lệnh cũng hiểu. Đang giữ sẵn Shift (gõ hoa) thì chỉ cần Insert.
+fn paste(ins: &mut Vec<INPUT>) {
+    with_shift(ins, VK_INSERT, 0x52);
+}
+
+fn with_shift(ins: &mut Vec<INPUT>, vk: u16, scan: u16) {
+    let held = unsafe { GetAsyncKeyState(VK_SHIFT as i32) } < 0;
+    if !held {
+        ins.push(input(VK_LSHIFT, 0x2A, 0));
     }
-    for _ in 0..r.backspaces + r.pad as usize {
+    tap(ins, vk, scan, KEYEVENTF_EXTENDEDKEY);
+    if !held {
+        ins.push(input(VK_LSHIFT, 0x2A, KEYEVENTF_KEYUP));
+    }
+}
+
+fn send(r: &Req, clip: &mut Clip) {
+    let mut ins = Vec::new();
+    match r.fix {
+        Fix::None => {}
+        Fix::Pad => tap(&mut ins, 0, PAD, KEYEVENTF_UNICODE),
+        Fix::Select => with_shift(&mut ins, VK_LEFT, 0x4B),
+    }
+    for _ in 0..r.backspaces + (r.fix == Fix::Pad) as usize {
         tap(&mut ins, VK_BACK, 0x0E, 0);
     }
-    for u in r.text.encode_utf16() {
-        tap(&mut ins, 0, u, KEYEVENTF_UNICODE);
+    // Không mượn được clipboard thì gửi như thường.
+    let pasted = SETTINGS.options() & OPT_CLIPBOARD != 0 && !r.text.is_empty() && clip.set(&r.text);
+    if pasted {
+        paste(&mut ins);
+    } else {
+        for u in r.text.encode_utf16() {
+            tap(&mut ins, 0, u, KEYEVENTF_UNICODE);
+        }
     }
     if let Some(k) = r.key {
         ins.push(input(k.vk, k.scan, k.flags));
@@ -84,6 +138,9 @@ fn send(r: &Req) {
     SENT.fetch_add(sent, Relaxed);
     if sent != n {
         passed(); // hook sẽ không thấy sự kiện cuối
+    }
+    if pasted {
+        thread::sleep(PASTE_WAIT);
     }
 }
 

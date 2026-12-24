@@ -13,8 +13,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::data::{exclude, macros};
-use crate::input::emit::{self, Req};
-use crate::input::engine::{Engine, Host, Key, OPT_NO_EXCLUDE, OPT_NO_PAD, OPT_US_ONLY, SETTINGS, Window};
+use crate::input::emit::{self, Fix, Req};
+use crate::input::engine::{Engine, Host, Key, OPT_NO_EXCLUDE, OPT_NO_PAD, OPT_SELECT, OPT_US_ONLY, SETTINGS, Window};
 use crate::log::{self, KeyEvent};
 use crate::sys::process::{self, Process};
 
@@ -32,6 +32,10 @@ const PAD_APPS: [&str; 10] = [
     "explorer.exe",
     "excel.exe",
 ];
+
+/// Dùng được cách bôi đen: gợi ý trong thanh địa chỉ có con trỏ ở đầu phần bôi đen. Excel thì Shift+Trái là chọn ô.
+const SELECT_APPS: [&str; 7] =
+    ["chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe", "browser.exe", "whale.exe"];
 
 const LAYOUT_US: usize = 0x0409;
 
@@ -69,9 +73,16 @@ impl Host for System {
         };
         let exe = p.exe_name().unwrap_or_default();
         let opts = SETTINGS.options();
+        let among = |apps: &[&str]| apps.iter().any(|a| a.eq_ignore_ascii_case(&exe));
         Window {
             blocked: !elevated && p.elevated() != Some(false),
-            pad: opts & OPT_NO_PAD == 0 && PAD_APPS.iter().any(|a| a.eq_ignore_ascii_case(&exe)),
+            fix: if opts & OPT_SELECT != 0 && among(&SELECT_APPS) {
+                Fix::Select
+            } else if opts & OPT_NO_PAD == 0 && among(&PAD_APPS) {
+                Fix::Pad
+            } else {
+                Fix::None
+            },
             excluded: opts & OPT_NO_EXCLUDE == 0 && !exe.is_empty() && exclude::has(&exe),
         }
     }
